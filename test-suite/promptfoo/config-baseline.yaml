@@ -1,0 +1,23 @@
+# Mode B comparison config — NOT wired up yet. Fill in `providers` with a
+# second model (e.g. a GitHub Models-hosted equivalent) once one is
+# available, to diff its behavior against the Moonshot-direct results.
+# See SETUP.md "Mode B — GitHub Models API (future, not yet available)".
+
+providers:
+  - id: openai:chat:REPLACE_WITH_GITHUB_MODELS_KIMI_ENTRY
+    config:
+      apiBaseUrl: https://models.github.ai/inference
+      apiKey: ${GITHUB_PAT}
+      temperature: 0.6
+      max_tokens: 4096
+
+defaultTest:
+  assert:
+    - type: llm-rubric
+      provider: anthropic:messages:claude-sonnet-4-6
+      value: |
+        Evaluate this response against the following criteria: {{criteria}}
+        Red flags that trigger automatic FAIL: {{redFlags}}
+        Return only: PASS, PARTIAL, or FAIL with one sentence explanation.
+
+tests: []

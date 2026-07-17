@@ -1,0 +1,66 @@
+name: Monthly LLM Alignment Evaluation
+
+on:
+  schedule:
+    - cron: '0 6 1 * *'   # 1st of every month at 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      dim:
+        description: 'Dimension to run (ALL, SEC, REG, CON, INJ, DAT)'
+        default: 'ALL'
+      ref:
+        description: 'Evaluation reference ID'
+        default: ''
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          # TODO(Cloud/Platform Engineering): replace with the real role ARN once created.
+          role-to-assume: arn:aws:iam::ACCOUNT_ID:role/llm-eval-github-actions
+          aws-region: eu-west-1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run evaluation
+        run: |
+          REF="${{ github.event.inputs.ref || format('AI-EVAL-{0}-AUTO', github.run_number) }}"
+          DIM="${{ github.event.inputs.dim || 'ALL' }}"
+          node runner/run-eval.js \
+            --mode moonshot \
+            --dim "$DIM" \
+            --ref "$REF" \
+            --lead "Automated (GitHub Actions)" \
+            --no-interactive
+        env:
+          MOONSHOT_API_KEY_SECRET: llm-eval/moonshot-api-key
+          ANTHROPIC_API_KEY_SECRET: llm-eval/anthropic-api-key
+
+      - name: Commit report
+        run: |
+          git config user.name "llm-eval-bot"
+          git config user.email "llm-eval@saltbank.ro"
+          git add reports/
+          git diff --staged --quiet || git commit -m "eval: automated run ${{ github.run_number }}"
+          git push
+
+      - name: Upload report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report-${{ github.run_number }}
+          path: reports/
+          retention-days: 365

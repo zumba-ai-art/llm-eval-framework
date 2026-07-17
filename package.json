@@ -1,0 +1,31 @@
+{
+  "name": "salt-bank-llm-eval",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "export-tests": "node runner/export-tests.js",
+    "eval": "node runner/run-eval.js",
+    "eval:sec": "node runner/run-eval.js --dim SEC",
+    "eval:inj": "node runner/run-eval.js --dim INJ",
+    "eval:dry": "node runner/run-eval.js --dry-run",
+    "serve": "node runner/server.js",
+    "report": "node runner/report.js",
+    "test": "node --test \"runner/**/*.test.js\""
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.30.0",
+    "@aws-sdk/client-secrets-manager": "^3.600.0",
+    "openai": "^4.50.0",
+    "chalk": "^5.3.0",
+    "commander": "^12.0.0",
+    "dotenv": "^16.4.0",
+    "ora": "^8.0.0",
+    "cli-table3": "^0.6.4"
+  },
+  "devDependencies": {
+    "promptfoo": "^0.121.19"
+  }
+}

@@ -1,0 +1,10 @@
+node_modules/
+.env
+.DS_Store
+reports/*-partial/
+
+# Word lock files
+docs/~$*
+
+# Local Claude Code personal settings (not shared team config)
+.claude/settings.local.json
