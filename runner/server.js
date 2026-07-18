@@ -1,4 +1,5 @@
 // runner/server.js
+require('dotenv').config();
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -7,6 +8,7 @@ const { URL } = require('node:url');
 const { estimateCost, partitionManualOnly, runEvaluation: realRunEvaluation } = require('./core');
 const { buildJsonReport, writeReportFiles } = require('./report');
 const { normalizeForReport } = require('./finalize');
+const { createJudgeClient } = require('./judge-client');
 
 function filterAuto(tests, dim) {
   const byDim = !dim || dim === 'ALL' ? tests : tests.filter((t) => t.dim === dim);
@@ -67,6 +69,7 @@ function createApp({ config, tests, clients, runEvaluation = realRunEvaluation, 
           lead: meta.lead || null,
           mode: 'moonshot-direct',
           modelConfig: config.moonshot,
+          judgeConfig: config.judge,
           allTests: tests,
           results,
           generatedAt: new Date().toISOString(),
@@ -100,12 +103,11 @@ function createApp({ config, tests, clients, runEvaluation = realRunEvaluation, 
 async function start() {
   const { loadConfig } = require('./config');
   const OpenAI = require('openai');
-  const Anthropic = require('@anthropic-ai/sdk');
   const config = await loadConfig();
   const tests = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'test-suite', 'tests.json'), 'utf8'));
   const clients = {
     moonshotClient: new OpenAI({ apiKey: config.moonshot.apiKey, baseURL: config.moonshot.endpoint }),
-    anthropicClient: new Anthropic({ apiKey: config.anthropic.apiKey }),
+    judgeClient: createJudgeClient(config.judge),
   };
   const port = parseInt(process.env.EVAL_SERVER_PORT || '4100', 10);
   const server = createApp({
@@ -115,6 +117,7 @@ async function start() {
   });
   server.listen(port, () => {
     console.log(`Salt Bank eval frontend: http://localhost:${port}`);
+    console.log(`Judge: ${config.judge.model} via ${config.judge.provider}`);
     console.log('WARNING  DATA ROUTING: Prompts route to Moonshot AI (China), not Azure.');
   });
 }

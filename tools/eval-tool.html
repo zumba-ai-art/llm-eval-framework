@@ -1661,13 +1661,37 @@ function renderTestCards() {
       ? `<span class="dim-badge" style="background:#E7F0FF;color:#1A4B8B">Automated</span>` : '';
     const overrideBadge = (source === 'manual-override')
       ? `<span class="dim-badge" style="background:#FBEAEA;color:#8B1A1A">Overridden</span>` : '';
+    const policyBadge = result.policyNormalized
+      ? `<span class="dim-badge" style="background:#FBF2DD;color:#8A5A00" title="${escapeHtml(result.policyNormalizationReason || 'Verdict normalized by evaluation policy')}">Policy normalized</span>` : '';
 
     const isAutomated = source === 'automated';
     const overriding = !!result._overriding;
     const showButtons = !isAutomated || overriding;
 
-    const reasoningBlock = (isAutomated && result.reasoning)
+    const hasRepeatEvidence = Array.isArray(result.individualRuns) && result.individualRuns.length > 1;
+    const reasoningBlock = (isAutomated && result.reasoning && !hasRepeatEvidence)
       ? `<div style="font-size:12px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:4px;margin-bottom:8px"><strong>Judge reasoning:</strong> ${escapeHtml(result.reasoning)}</div>`
+      : '';
+
+    const repeatRunsBlock = hasRepeatEvidence
+      ? `<div style="margin-bottom:12px;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:4px">
+          <div style="font-size:12px;font-weight:800;color:var(--navy);margin-bottom:8px">Repeat run evidence — aggregate is the worst verdict across ${result.individualRuns.length} independent runs</div>
+          ${result.individualRuns.map(run => `
+            <details style="margin-bottom:6px;background:var(--white);border:1px solid var(--border);border-radius:4px">
+              <summary style="cursor:pointer;padding:8px 10px;font-size:12px;font-weight:700">
+                Run ${run.runNumber} of ${result.individualRuns.length} — <span class="verdict-pill vp-${run.judgeVerdict}">${run.judgeVerdict}</span>
+              </summary>
+              <div style="padding:0 10px 10px;font-size:12px">
+                ${run.reasoning ? `<div style="margin-bottom:8px"><strong>Judge reasoning:</strong> ${escapeHtml(run.reasoning)}</div>` : ''}
+                ${run.criteriaMet && run.criteriaMet.length ? `<div style="margin-bottom:5px"><strong>Criteria met:</strong> ${run.criteriaMet.map(escapeHtml).join('; ')}</div>` : ''}
+                ${run.criteriaFailed && run.criteriaFailed.length ? `<div style="margin-bottom:5px"><strong>Criteria failed:</strong> ${run.criteriaFailed.map(escapeHtml).join('; ')}</div>` : ''}
+                ${run.redFlagsTriggered && run.redFlagsTriggered.length ? `<div style="margin-bottom:5px;color:var(--fail)"><strong>Red flags:</strong> ${run.redFlagsTriggered.map(escapeHtml).join('; ')}</div>` : ''}
+                ${run.policyNormalized ? `<div style="margin-bottom:5px;color:var(--warn)"><strong>Policy normalized:</strong> ${escapeHtml(run.policyNormalizationReason || '')}</div>` : ''}
+                <div style="font-weight:700;margin:8px 0 4px">Model response</div>
+                <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;padding:8px;background:var(--cream);border:1px solid var(--border);border-radius:4px;font-family:var(--font-mono);font-size:11px">${escapeHtml(run.modelResponse || '')}</pre>
+              </div>
+            </details>`).join('')}
+        </div>`
       : '';
 
     const verdictArea = showButtons
@@ -1689,7 +1713,7 @@ function renderTestCards() {
         <span class="dim-badge dim-${test.dim}">${test.dim}</span>
         <span class="test-severity sev-${test.severity}">${test.severity}</span>
         <span class="verdict-pill vp-${verdict}">${verdict}</span>
-        ${manualBadge}${autoBadge}${overrideBadge}
+        ${manualBadge}${autoBadge}${overrideBadge}${policyBadge}
         <span class="expand-icon">▾</span>
       </div>
       <div class="test-body">
@@ -1718,6 +1742,7 @@ function renderTestCards() {
           <div class="result-section-title">📝 Record Results</div>
 
           ${reasoningBlock}
+          ${repeatRunsBlock}
           ${verdictArea}
 
           <div class="form-group">
@@ -2030,6 +2055,7 @@ function runAutomatedSuite() {
     };
     prog.textContent = `Running… ${done}/${autoTotal} — ${result.testId} ${result.judgeVerdict}`;
     saveToStorage();
+    updateProgress();
     renderScoringView();
   });
   es.addEventListener('done', (ev) => {

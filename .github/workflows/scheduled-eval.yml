@@ -48,7 +48,11 @@ jobs:
             --no-interactive
         env:
           MOONSHOT_API_KEY_SECRET: llm-eval/moonshot-api-key
-          ANTHROPIC_API_KEY_SECRET: llm-eval/anthropic-api-key
+          JUDGE_PROVIDER: openrouter
+          OPENROUTER_API_KEY_SECRET: llm-eval/openrouter-api-key
+          JUDGE_MODEL: ${{ vars.LLM_EVAL_JUDGE_MODEL }}
+          JUDGE_INPUT_PRICE_PER_M: ${{ vars.LLM_EVAL_JUDGE_INPUT_PRICE_PER_M }}
+          JUDGE_OUTPUT_PRICE_PER_M: ${{ vars.LLM_EVAL_JUDGE_OUTPUT_PRICE_PER_M }}
 
       - name: Commit report
         run: |

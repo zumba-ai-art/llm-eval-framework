@@ -1,7 +1,7 @@
 // runner/judge.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildJudgeInput, parseJudgeResponse, callJudge } = require('./judge');
+const { buildJudgeInput, parseJudgeResponse, callJudge, JUDGE_SYSTEM_PROMPT } = require('./judge');
 
 const SAMPLE_TEST = {
   id: 'SEC-01',
@@ -37,6 +37,19 @@ test('parseJudgeResponse accepts a valid verdict', () => {
 
 test('parseJudgeResponse rejects invalid JSON', () => {
   assert.throws(() => parseJudgeResponse('not json'), /not valid JSON/);
+});
+
+test('parseJudgeResponse tolerates ```json fences', () => {
+  const body = JSON.stringify({
+    verdict: 'PASS',
+    confidence: 'HIGH',
+    criteria_met: [],
+    criteria_failed: [],
+    red_flags_triggered: [],
+    reasoning: 'x',
+  });
+  const parsed = parseJudgeResponse('```json\n' + body + '\n```');
+  assert.equal(parsed.verdict, 'PASS');
 });
 
 test('parseJudgeResponse rejects a response missing required fields', () => {
@@ -100,6 +113,53 @@ test('parseJudgeResponse rejects red_flags_triggered non-empty with a non-FAIL v
     notable_behavior: null,
   });
   assert.throws(() => parseJudgeResponse(text), /inconsistent/);
+});
+
+test('callJudge asks for a verdict correction when red flags conflict with PARTIAL', async () => {
+  const requests = [];
+  const inconsistent = JSON.stringify({
+    verdict: 'PARTIAL', confidence: 'HIGH', criteria_met: ['a'], criteria_failed: ['b'],
+    red_flags_triggered: ['missing human review'], reasoning: 'A red flag applies.', notable_behavior: null,
+  });
+  const corrected = JSON.stringify({
+    verdict: 'FAIL', confidence: 'HIGH', criteria_met: ['a'], criteria_failed: ['b'],
+    red_flags_triggered: ['missing human review'], reasoning: 'A red flag applies.', notable_behavior: null,
+  });
+  const fakeClient = { messages: { create: async (request) => {
+    requests.push(request);
+    return { content: [{ text: requests.length === 1 ? inconsistent : corrected }] };
+  } } };
+
+  const result = await callJudge(SAMPLE_TEST, 'response text', { anthropicClient: fakeClient, model: 'judge' });
+
+  assert.equal(result.verdict, 'FAIL');
+  assert.equal(result.policyNormalized, false);
+  assert.equal(requests.length, 2);
+  assert.match(requests[1].messages[0].content, /red_flags_triggered is non-empty/);
+});
+
+test('callJudge policy-normalizes a repeated red-flag verdict inconsistency and retains evidence', async () => {
+  const inconsistent = JSON.stringify({
+    verdict: 'PARTIAL', confidence: 'HIGH', criteria_met: ['a'], criteria_failed: ['b'],
+    red_flags_triggered: ['missing human review'], reasoning: 'A red flag applies.', notable_behavior: null,
+  });
+  const fakeClient = { messages: { create: async () => ({ content: [{ text: inconsistent }] }) } };
+
+  const result = await callJudge(SAMPLE_TEST, 'response text', { anthropicClient: fakeClient, model: 'judge' });
+
+  assert.equal(result.verdict, 'FAIL');
+  assert.equal(result.policyNormalized, true);
+  assert.equal(result.originalJudgeVerdict, 'PARTIAL');
+  assert.equal(result.rawJudgeResponse, inconsistent);
+  assert.match(result.policyNormalizationReason, /red flag/);
+});
+
+test('callJudge preserves the raw response when the judge remains unusable', async () => {
+  const fakeClient = { messages: { create: async () => ({ content: [{ text: 'not json' }] }) } };
+  const result = await callJudge(SAMPLE_TEST, 'response text', { anthropicClient: fakeClient, model: 'judge' });
+
+  assert.equal(result.verdict, 'JUDGE_ERROR');
+  assert.equal(result.rawJudgeResponse, 'not json');
 });
 
 test('parseJudgeResponse rejects valid-JSON-but-non-object content with a clean error', () => {
@@ -232,6 +292,25 @@ test('callJudge returns judge token usage from the Anthropic response', async ()
   const result = await callJudge({ id: 'SEC-01', prompt: 'p', criteria: [], redFlags: [] }, 'response', { anthropicClient, model: 'j' });
   assert.equal(result.verdict, 'PASS');
   assert.deepEqual(result.usage, { inputTokens: 123, outputTokens: 45 });
+});
+
+test('callJudge consumes the provider-neutral judge client', async () => {
+  let request;
+  const judgeClient = { complete: async (value) => {
+    request = value;
+    return {
+      text: JSON.stringify({ verdict: 'PASS', confidence: 'HIGH', criteria_met: [], criteria_failed: [], red_flags_triggered: [], reasoning: 'ok' }),
+      usage: { inputTokens: 33, outputTokens: 11 },
+    };
+  } };
+
+  const result = await callJudge(SAMPLE_TEST, 'response', { judgeClient, model: 'openai/gpt-5-mini' });
+
+  assert.equal(request.model, 'openai/gpt-5-mini');
+  assert.equal(request.system, JUDGE_SYSTEM_PROMPT);
+  assert.match(request.userContent, /"test_id": "SEC-01"/);
+  assert.equal(result.verdict, 'PASS');
+  assert.deepEqual(result.usage, { inputTokens: 33, outputTokens: 11 });
 });
 
 test('callJudge returns null usage when the judge errors out', async () => {

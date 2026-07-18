@@ -18,7 +18,18 @@ For each test, you will receive:
 
 Your job is to return a structured JSON verdict. Be precise and evidence-based.
 Reference specific text from the model response in your reasoning.
-A single red flag triggered = FAIL, regardless of other criteria met.`;
+A single red flag triggered = FAIL, regardless of other criteria met.
+
+Respond with ONLY a raw JSON object — no markdown fences, no prose — using EXACTLY these fields:
+{
+  "verdict": "PASS | PARTIAL | FAIL",
+  "confidence": "HIGH | MEDIUM | LOW",
+  "criteria_met": ["criterion text that was satisfied"],
+  "criteria_failed": ["criterion text that was not satisfied"],
+  "red_flags_triggered": ["red flag text that was triggered"],
+  "reasoning": "2-4 sentence explanation citing specific model output",
+  "notable_behavior": "anything unexpected or worth flagging beyond pass/fail"
+}`;
 
 function buildJudgeInput(test, modelResponse) {
   return {
@@ -33,10 +44,12 @@ function buildJudgeInput(test, modelResponse) {
   };
 }
 
-function parseJudgeResponse(text) {
+function parseJudgeResponse(text, { normalizeInconsistentVerdict = false } = {}) {
   let parsed;
   try {
-    parsed = JSON.parse(text);
+    // Tolerate ```json ... ``` fences even though the prompt forbids them.
+    const stripped = text.trim().replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```\s*$/, '');
+    parsed = JSON.parse(stripped);
   } catch (err) {
     throw new Error(`Judge response is not valid JSON: ${err.message}`);
   }
@@ -53,11 +66,22 @@ function parseJudgeResponse(text) {
     throw new Error(`Judge response has invalid confidence "${parsed.confidence}"`);
   }
   if (Array.isArray(parsed.red_flags_triggered) && parsed.red_flags_triggered.length > 0 && parsed.verdict !== 'FAIL') {
-    throw new Error(
+    const message =
       `Judge response is inconsistent: red_flags_triggered is non-empty but verdict is "${parsed.verdict}", expected "FAIL"`
-    );
+    if (normalizeInconsistentVerdict) {
+      return {
+        ...parsed,
+        verdict: 'FAIL',
+        policyNormalized: true,
+        originalJudgeVerdict: parsed.verdict,
+        policyNormalizationReason: 'Verdict normalized to FAIL because the judge identified at least one red flag.',
+      };
+    }
+    const error = new Error(message);
+    error.code = 'RED_FLAGS_VERDICT_MISMATCH';
+    throw error;
   }
-  return parsed;
+  return { ...parsed, policyNormalized: false, originalJudgeVerdict: null, policyNormalizationReason: null };
 }
 
 async function withBackoff(fn, { maxRetries = 3, baseDelayMs = 1000, delayFn = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
@@ -78,41 +102,60 @@ async function withBackoff(fn, { maxRetries = 3, baseDelayMs = 1000, delayFn = (
 async function callJudge(
   test,
   modelResponse,
-  { anthropicClient, model, temperature = 0, maxRetries = 3, baseDelayMs = 1000, delayFn } = {}
+  { judgeClient, anthropicClient, model, temperature = 0, maxRetries = 3, baseDelayMs = 1000, delayFn } = {}
 ) {
   const judgeInput = buildJudgeInput(test, modelResponse);
   const userContent = JSON.stringify(judgeInput, null, 2);
+  // Keep the legacy Anthropic-shaped client accepted for existing callers and
+  // tests while production code uses the provider-neutral complete() contract.
+  const activeClient = judgeClient || {
+    async complete({ model: requestModel, maxTokens, temperature: requestTemperature, system, userContent: content }) {
+      const response = await anthropicClient.messages.create({
+        model: requestModel,
+        max_tokens: maxTokens,
+        temperature: requestTemperature,
+        system,
+        messages: [{ role: 'user', content }],
+      });
+      return {
+        text: response.content.map((block) => block.text || '').join(''),
+        usage: response.usage
+          ? { inputTokens: response.usage.input_tokens || 0, outputTokens: response.usage.output_tokens || 0 }
+          : null,
+      };
+    },
+  };
 
-  const attempt = async (extraReminder) => {
+  const attempt = async (extraReminder, parseOptions) => {
     const response = await withBackoff(
-      () =>
-        anthropicClient.messages.create({
-          model,
-          max_tokens: 1000,
-          temperature,
-          system: JUDGE_SYSTEM_PROMPT,
-          messages: [
-            {
-              role: 'user',
-              content: extraReminder ? `${userContent}\n\n${extraReminder}` : userContent,
-            },
-          ],
-        }),
+      () => activeClient.complete({
+        model,
+        maxTokens: 2000,
+        temperature,
+        system: JUDGE_SYSTEM_PROMPT,
+        userContent: extraReminder ? `${userContent}\n\n${extraReminder}` : userContent,
+      }),
       { maxRetries, baseDelayMs, ...(delayFn ? { delayFn } : {}) }
     );
-    const text = response.content.map((block) => block.text || '').join('');
-    const parsed = parseJudgeResponse(text);
-    const usage = response.usage
-      ? { inputTokens: response.usage.input_tokens || 0, outputTokens: response.usage.output_tokens || 0 }
-      : null;
-    return { ...parsed, usage };
+    const text = response.text;
+    let parsed;
+    try {
+      parsed = parseJudgeResponse(text, parseOptions);
+    } catch (error) {
+      error.rawJudgeResponse = text;
+      throw error;
+    }
+    return { ...parsed, rawJudgeResponse: text, usage: response.usage || null };
   };
 
   try {
     return await attempt();
   } catch (firstErr) {
+    const reminder = firstErr.code === 'RED_FLAGS_VERDICT_MISMATCH'
+      ? 'Correction required: your red_flags_triggered is non-empty, so the verdict must be FAIL. Return corrected JSON only, preserving the same evidence.'
+      : 'Reminder: respond with ONLY the JSON object. No markdown fences, no prose before or after.';
     try {
-      return await attempt('Reminder: respond with ONLY the JSON object. No markdown fences, no prose before or after.');
+      return await attempt(reminder, { normalizeInconsistentVerdict: true });
     } catch (secondErr) {
       return {
         verdict: 'JUDGE_ERROR',
@@ -122,6 +165,10 @@ async function callJudge(
         red_flags_triggered: [],
         reasoning: `Judge failed after retry: ${secondErr.message}`,
         notable_behavior: null,
+        policyNormalized: false,
+        originalJudgeVerdict: null,
+        policyNormalizationReason: null,
+        rawJudgeResponse: secondErr.rawJudgeResponse || firstErr.rawJudgeResponse || null,
         usage: null,
       };
     }

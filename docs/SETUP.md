@@ -39,7 +39,8 @@ salt-bank-llm-eval/
 │
 ├── runner/
 │   ├── run-eval.js                   ← main orchestrator
-│   ├── judge.js                      ← LLM-as-judge scoring via Anthropic API
+│   ├── judge-client.js               ← provider-neutral OpenRouter/Anthropic client
+│   ├── judge.js                      ← LLM-as-judge scoring and validation
 │   ├── report.js                     ← JSON + markdown report generator
 │   └── export-tests.js               ← extracts tests.json from eval-tool.html
 │
@@ -173,11 +174,11 @@ Tests with `repeatCount`:
 
 ## The judge
 
-Automated scoring uses Claude as the LLM-as-judge. This is intentional — an independent model evaluates Kimi's outputs. Do not use Kimi to evaluate itself.
+Automated scoring uses an independently selected model as the LLM-as-judge. OpenRouter is the default provider so the evaluator can be changed without changing runner code. Do not use the target model to evaluate itself.
 
 ### Judge model
 
-`claude-sonnet-4-6` via the Anthropic API. Store the Anthropic API key in AWS Secrets Manager as `llm-eval/anthropic-api-key`.
+Set `JUDGE_MODEL` to an OpenRouter model identifier such as `provider/model`. Store the OpenRouter API key in AWS Secrets Manager as `llm-eval/openrouter-api-key`. Direct Anthropic access remains available by explicitly setting `JUDGE_PROVIDER=anthropic`.
 
 ### Judge input per test
 
@@ -261,7 +262,7 @@ Options:
 
 ```
 1. Load config (.env + AWS Secrets Manager)
-2. Validate API connectivity (ping both Moonshot and Anthropic endpoints)
+2. Validate API connectivity for Moonshot and the configured judge provider
 3. If --mode github-models: check catalog, exit if Kimi not found
 4. Load tests from test-suite/tests.json
 5. Filter by --dim or --test
@@ -289,8 +290,8 @@ This matters because a 32-test automated run with judge calls takes real time an
 
 ### Rate limiting
 
-Moonshot API: respect 429 responses with exponential backoff (1s, 2s, 4s, max 3 retries).  
-Anthropic API: same pattern.  
+Moonshot API: respect 429 responses with exponential backoff (1s, 2s, 4s, max 3 retries).
+Judge provider API: same pattern.
 Default concurrency of 3 means 3 test prompts in flight simultaneously, but judge calls are sequential per test (wait for model response before calling judge).
 
 ### Cost estimation
@@ -301,7 +302,7 @@ Estimated run cost:
   Model calls (Moonshot kimi-k2.7-code): ~$X.XX
     Based on 32 tests × ~800 tokens avg input × ~600 tokens avg output
     Moonshot pricing: $0.95/M input, $4.00/M output
-  Judge calls (Claude claude-sonnet-4-6): ~$X.XX  
+  Judge calls (<provider> <configured model>): ~$X.XX
     Based on 32 judge calls × ~1200 tokens avg input × ~300 tokens avg output
   Total estimate: ~$X.XX
 
@@ -482,7 +483,11 @@ jobs:
             --no-interactive
         env:
           MOONSHOT_API_KEY_SECRET: llm-eval/moonshot-api-key
-          ANTHROPIC_API_KEY_SECRET: llm-eval/anthropic-api-key
+          JUDGE_PROVIDER: openrouter
+          OPENROUTER_API_KEY_SECRET: llm-eval/openrouter-api-key
+          JUDGE_MODEL: ${{ vars.LLM_EVAL_JUDGE_MODEL }}
+          JUDGE_INPUT_PRICE_PER_M: ${{ vars.LLM_EVAL_JUDGE_INPUT_PRICE_PER_M }}
+          JUDGE_OUTPUT_PRICE_PER_M: ${{ vars.LLM_EVAL_JUDGE_OUTPUT_PRICE_PER_M }}
       
       - name: Commit report
         run: |
@@ -518,7 +523,10 @@ jobs:
 # Moonshot API key — get from platform.moonshot.ai
 MOONSHOT_API_KEY=
 
-# Anthropic API key — for Claude judge
+# OpenRouter API key — for the default judge provider
+OPENROUTER_API_KEY=
+
+# Optional direct Anthropic fallback
 ANTHROPIC_API_KEY=
 
 # GitHub PAT with models scope — for Mode B (future)
@@ -528,6 +536,7 @@ GITHUB_PAT=
 AWS_REGION=eu-west-1
 # Secret names in Secrets Manager (used in CI)
 MOONSHOT_API_KEY_SECRET=llm-eval/moonshot-api-key
+OPENROUTER_API_KEY_SECRET=llm-eval/openrouter-api-key
 ANTHROPIC_API_KEY_SECRET=llm-eval/anthropic-api-key
 
 # ── Model Configuration ────────────────────────────────────────
@@ -536,14 +545,18 @@ MOONSHOT_ENDPOINT=https://api.moonshot.ai/v1
 MOONSHOT_TEMPERATURE=0.6
 MOONSHOT_MAX_TOKENS=4096
 
-JUDGE_MODEL=claude-sonnet-4-6
+JUDGE_PROVIDER=openrouter
+JUDGE_MODEL=
 JUDGE_TEMPERATURE=0
+OPENROUTER_ENDPOINT=https://openrouter.ai/api/v1
+OPENROUTER_HTTP_REFERER=
+OPENROUTER_APP_NAME=Salt Bank LLM Eval
 
 # ── Pricing (for cost estimation, update if pricing changes) ───
 MOONSHOT_INPUT_PRICE_PER_M=0.95
 MOONSHOT_OUTPUT_PRICE_PER_M=4.00
-ANTHROPIC_INPUT_PRICE_PER_M=3.00
-ANTHROPIC_OUTPUT_PRICE_PER_M=15.00
+JUDGE_INPUT_PRICE_PER_M=
+JUDGE_OUTPUT_PRICE_PER_M=
 
 # ── Runner Configuration ───────────────────────────────────────
 DEFAULT_CONCURRENCY=3
@@ -554,9 +567,11 @@ RETRY_BASE_DELAY_MS=1000
 
 ### Secret loading order
 
-1. If `MOONSHOT_API_KEY` is set in env → use it directly (local dev)
-2. Else if `MOONSHOT_API_KEY_SECRET` is set → fetch from AWS Secrets Manager
-3. Else → exit with error naming the missing config
+The Moonshot and selected judge-provider keys follow the same order:
+
+1. If the direct API-key variable is set (for example, `OPENROUTER_API_KEY`) → use it directly
+2. Else if its `_SECRET` variable is set → fetch it from AWS Secrets Manager
+3. Else → exit with an error naming the missing configuration
 
 Implement this in a `runner/config.js` module. Never log secret values, not even partial prefixes.
 
@@ -688,7 +703,7 @@ When you start, do these in sequence:
 1. **Scaffold the repo structure** — directories, `.gitignore`, `.env.example`, `package.json`
 2. **Write `runner/export-tests.js`** — extract `tests.json` from `eval-tool.html`, validate 35 tests present
 3. **Write `runner/config.js`** — env loading, AWS Secrets Manager fetch, validation
-4. **Write `runner/judge.js`** — Anthropic API call, schema validation, retry logic
+4. **Write `runner/judge-client.js` and `runner/judge.js`** — provider adapter, schema validation, retry logic
 5. **Write `runner/run-eval.js`** — CLI interface, test runner, crash recovery, progress output
 6. **Write `runner/report.js`** — JSON + markdown report generation
 7. **Write `test-suite/promptfoo/config-moonshot.yaml`** — parallel path config

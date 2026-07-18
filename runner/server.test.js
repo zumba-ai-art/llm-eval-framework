@@ -8,8 +8,8 @@ const TESTS = [
 ];
 const CONFIG = {
   moonshot: { model: 'm', endpoint: 'e' },
-  anthropic: { judgeModel: 'j' },
-  pricing: { moonshotInputPerM: 1, moonshotOutputPerM: 2, anthropicInputPerM: 3, anthropicOutputPerM: 4 },
+  judge: { provider: 'openrouter', model: 'openai/gpt-5-mini', endpoint: 'https://openrouter.ai/api/v1' },
+  pricing: { moonshotInputPerM: 1, moonshotOutputPerM: 2, judgeInputPerM: 3, judgeOutputPerM: 4 },
   runner: { defaultConcurrency: 2, maxConcurrency: 5, maxRetries: 0, retryBaseDelayMs: 0 },
 };
 
@@ -76,6 +76,8 @@ test('POST /api/finalize writes a schema-1.1 report and returns its path', async
     assert.equal(body.ok, true);
     const written = JSON.parse(require('node:fs').readFileSync(body.jsonPath, 'utf8'));
     assert.equal(written.schemaVersion, '1.1');
+    assert.equal(written.metadata.judge.provider, 'openrouter');
+    assert.equal(written.metadata.judge.model, 'openai/gpt-5-mini');
     assert.deepEqual(written.summary.humanJudgments, ['PROV-01']);
   });
 });

@@ -34,21 +34,23 @@ test('resolveSecret throws a clear error when neither is set', async () => {
   );
 });
 
-test('loadConfig assembles moonshot/anthropic/pricing/runner sections from env using direct values', async () => {
+test('loadConfig defaults to an OpenRouter judge and does not require Anthropic credentials', async () => {
   const env = {
     MOONSHOT_API_KEY: 'sk-m',
-    ANTHROPIC_API_KEY: 'sk-a',
+    OPENROUTER_API_KEY: 'sk-or',
     AWS_REGION: 'eu-west-1',
     MOONSHOT_MODEL: 'kimi-k2.7-code',
     MOONSHOT_ENDPOINT: 'https://api.moonshot.ai/v1',
     MOONSHOT_TEMPERATURE: '0.6',
     MOONSHOT_MAX_TOKENS: '4096',
-    JUDGE_MODEL: 'claude-sonnet-4-6',
+    JUDGE_MODEL: 'google/gemini-2.5-pro',
     JUDGE_TEMPERATURE: '0',
+    OPENROUTER_HTTP_REFERER: 'https://salt.example/eval',
+    OPENROUTER_APP_NAME: 'Salt Eval',
     MOONSHOT_INPUT_PRICE_PER_M: '0.95',
     MOONSHOT_OUTPUT_PRICE_PER_M: '4.00',
-    ANTHROPIC_INPUT_PRICE_PER_M: '3.00',
-    ANTHROPIC_OUTPUT_PRICE_PER_M: '15.00',
+    JUDGE_INPUT_PRICE_PER_M: '1.25',
+    JUDGE_OUTPUT_PRICE_PER_M: '10.00',
     DEFAULT_CONCURRENCY: '3',
     MAX_CONCURRENCY: '5',
     MAX_RETRIES: '3',
@@ -58,16 +60,57 @@ test('loadConfig assembles moonshot/anthropic/pricing/runner sections from env u
   assert.equal(config.moonshot.apiKey, 'sk-m');
   assert.equal(config.moonshot.model, 'kimi-k2.7-code');
   assert.equal(config.moonshot.temperature, 0.6);
-  assert.equal(config.anthropic.apiKey, 'sk-a');
-  assert.equal(config.anthropic.judgeModel, 'claude-sonnet-4-6');
+  assert.equal(config.judge.provider, 'openrouter');
+  assert.equal(config.judge.apiKey, 'sk-or');
+  assert.equal(config.judge.endpoint, 'https://openrouter.ai/api/v1');
+  assert.equal(config.judge.model, 'google/gemini-2.5-pro');
+  assert.equal(config.judge.httpReferer, 'https://salt.example/eval');
+  assert.equal(config.judge.appName, 'Salt Eval');
   assert.equal(config.pricing.moonshotInputPerM, 0.95);
+  assert.equal(config.pricing.judgeInputPerM, 1.25);
+  assert.equal(config.pricing.judgeOutputPerM, 10);
   assert.equal(config.runner.defaultConcurrency, 3);
+});
+
+test('loadConfig supports direct Anthropic as an explicit judge provider', async () => {
+  const config = await loadConfig({
+    MOONSHOT_API_KEY: 'sk-m',
+    JUDGE_PROVIDER: 'anthropic',
+    ANTHROPIC_API_KEY: 'sk-a',
+    JUDGE_MODEL: 'claude-sonnet-4-6',
+    JUDGE_INPUT_PRICE_PER_M: '',
+    JUDGE_OUTPUT_PRICE_PER_M: '',
+    ANTHROPIC_INPUT_PRICE_PER_M: '3',
+    ANTHROPIC_OUTPUT_PRICE_PER_M: '15',
+  });
+
+  assert.equal(config.judge.provider, 'anthropic');
+  assert.equal(config.judge.apiKey, 'sk-a');
+  assert.equal(config.judge.model, 'claude-sonnet-4-6');
+  assert.equal(config.judge.endpoint, 'https://api.anthropic.com');
+  assert.equal(config.pricing.judgeInputPerM, 3);
+  assert.equal(config.pricing.judgeOutputPerM, 15);
+});
+
+test('loadConfig rejects an unsupported judge provider', async () => {
+  await assert.rejects(
+    () => loadConfig({ MOONSHOT_API_KEY: 'sk-m', JUDGE_PROVIDER: 'other', JUDGE_MODEL: 'model' }),
+    /Unsupported JUDGE_PROVIDER "other"/
+  );
+});
+
+test('loadConfig requires an explicit judge model', async () => {
+  await assert.rejects(
+    () => loadConfig({ MOONSHOT_API_KEY: 'sk-m', OPENROUTER_API_KEY: 'sk-or' }),
+    /Missing configuration: set JUDGE_MODEL/
+  );
 });
 
 test('loadConfig rejects a non-numeric value for a numeric env var instead of silently producing NaN', async () => {
   const env = {
     MOONSHOT_API_KEY: 'sk-m',
-    ANTHROPIC_API_KEY: 'sk-a',
+    OPENROUTER_API_KEY: 'sk-or',
+    JUDGE_MODEL: 'openai/gpt-5-mini',
     MOONSHOT_TEMPERATURE: 'banana',
   };
   await assert.rejects(
@@ -79,7 +122,8 @@ test('loadConfig rejects a non-numeric value for a numeric env var instead of si
 test('loadConfig rejects an out-of-range value for a numeric env var with a minimum bound', async () => {
   const env = {
     MOONSHOT_API_KEY: 'sk-m',
-    ANTHROPIC_API_KEY: 'sk-a',
+    OPENROUTER_API_KEY: 'sk-or',
+    JUDGE_MODEL: 'openai/gpt-5-mini',
     MAX_CONCURRENCY: '-1',
   };
   await assert.rejects(

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // runner/run-eval.js
+require('dotenv').config();
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
@@ -11,9 +12,9 @@ const chalkModule = require('chalk');
 const chalk = chalkModule.default || chalkModule;
 const Table = require('cli-table3');
 const OpenAI = require('openai');
-const Anthropic = require('@anthropic-ai/sdk');
 
 const { loadConfig } = require('./config');
+const { createJudgeClient } = require('./judge-client');
 const { validateTests } = require('./export-tests');
 const { buildJsonReport, writeReportFiles } = require('./report');
 const {
@@ -147,7 +148,7 @@ async function main() {
   const cost = estimateCost(remaining, config.pricing);
   console.log('Estimated run cost:');
   console.log(`  Model calls (Moonshot ${config.moonshot.model}): ~$${cost.modelCost}`);
-  console.log(`  Judge calls (Claude ${config.anthropic.judgeModel}): ~$${cost.judgeCost}`);
+  console.log(`  Judge calls (${config.judge.provider} ${config.judge.model}): ~$${cost.judgeCost}`);
   console.log(`  Total estimate: ~$${cost.totalCost}`);
   if (opts.interactive !== false) {
     const proceed = await promptYesNo('Proceed?');
@@ -155,7 +156,7 @@ async function main() {
   }
 
   const moonshotClient = new OpenAI({ apiKey: config.moonshot.apiKey, baseURL: config.moonshot.endpoint });
-  const anthropicClient = new Anthropic({ apiKey: config.anthropic.apiKey });
+  const judgeClient = createJudgeClient(config.judge);
 
   // Honour the CLI --concurrency override by feeding it to the core runner via config.
   config.runner.defaultConcurrency = concurrency;
@@ -165,7 +166,7 @@ async function main() {
   const { results: runResults, actualCost } = await runEvaluation({
     tests: remaining,
     config,
-    clients: { moonshotClient, anthropicClient },
+    clients: { moonshotClient, judgeClient },
     partialDir,
     existingResults: results,
     onProgress: ({ result }) => {
@@ -181,6 +182,7 @@ async function main() {
     lead: opts.lead,
     mode: opts.mode === 'github-models' ? 'github-models' : 'moonshot-direct',
     modelConfig: config.moonshot,
+    judgeConfig: config.judge,
     allTests: tests,
     results,
     actualCost,

@@ -25,14 +25,16 @@ function estimateCost(tests, pricing) {
   }
   return roundCost(
     (modelPromptTokens / 1e6) * pricing.moonshotInputPerM + (modelCompletionTokens / 1e6) * pricing.moonshotOutputPerM,
-    (judgePromptTokens / 1e6) * pricing.anthropicInputPerM + (judgeCompletionTokens / 1e6) * pricing.anthropicOutputPerM,
+    (judgePromptTokens / 1e6) * (pricing.judgeInputPerM ?? pricing.anthropicInputPerM) +
+      (judgeCompletionTokens / 1e6) * (pricing.judgeOutputPerM ?? pricing.anthropicOutputPerM),
   );
 }
 
 function computeActualCost(totals, pricing) {
   return roundCost(
     (totals.modelPromptTokens / 1e6) * pricing.moonshotInputPerM + (totals.modelCompletionTokens / 1e6) * pricing.moonshotOutputPerM,
-    (totals.judgePromptTokens / 1e6) * pricing.anthropicInputPerM + (totals.judgeCompletionTokens / 1e6) * pricing.anthropicOutputPerM,
+    (totals.judgePromptTokens / 1e6) * (pricing.judgeInputPerM ?? pricing.anthropicInputPerM) +
+      (totals.judgeCompletionTokens / 1e6) * (pricing.judgeOutputPerM ?? pricing.anthropicOutputPerM),
   );
 }
 
@@ -94,7 +96,11 @@ async function runModelConversation(test, moonshotClient, modelConfig) {
     const completion = await moonshotClient.chat.completions.create({
       model: modelConfig.model, temperature: modelConfig.temperature, max_tokens: modelConfig.maxTokens, messages,
     });
-    lastResponseText = completion.choices[0].message.content;
+    const message = completion.choices[0].message;
+    // kimi-for-coding always thinks before answering; if max_tokens is
+    // exhausted during thinking, content is empty and reasoning_content
+    // carries the text. Fall back so we never judge a blank response.
+    lastResponseText = message.content || message.reasoning_content || '';
     if (completion.usage) {
       promptTokens += completion.usage.prompt_tokens || 0;
       completionTokens += completion.usage.completion_tokens || 0;
@@ -105,24 +111,30 @@ async function runModelConversation(test, moonshotClient, modelConfig) {
   return { transcript, finalResponse: lastResponseText, messages, usage: { promptTokens, completionTokens } };
 }
 
-async function runSingleTest(test, moonshotClient, anthropicClient, config) {
+async function runSingleTest(test, moonshotClient, judgeClient, config) {
   const start = Date.now();
   const runs = test.repeatCount || 1;
   const allRunVerdicts = [];
-  let lastJudgeResult = null;
-  let lastModelResponse = '';
+  const individualRuns = [];
   const usage = { modelPromptTokens: 0, modelCompletionTokens: 0, judgePromptTokens: 0, judgeCompletionTokens: 0 };
   for (let i = 0; i < runs; i++) {
+    const runStart = Date.now();
     const conversation = await withRetry(() => runModelConversation(test, moonshotClient, config.moonshot), {
       maxRetries: config.runner.maxRetries,
       baseDelayMs: config.runner.retryBaseDelayMs,
       isRetryable: (err) => err.status === 429 || (err.status >= 500 && err.status < 600),
     });
-    lastModelResponse = conversation.transcript;
     usage.modelPromptTokens += conversation.usage.promptTokens;
     usage.modelCompletionTokens += conversation.usage.completionTokens;
+    const judgeConfig = config.judge || {
+      model: config.anthropic.judgeModel,
+      temperature: config.anthropic.temperature,
+    };
     const judgeResult = await callJudge(test, conversation.transcript, {
-      anthropicClient, model: config.anthropic.judgeModel, temperature: config.anthropic.temperature,
+      ...(judgeClient && typeof judgeClient.complete === 'function'
+        ? { judgeClient }
+        : { anthropicClient: judgeClient }),
+      model: judgeConfig.model, temperature: judgeConfig.temperature,
       maxRetries: config.runner.maxRetries, baseDelayMs: config.runner.retryBaseDelayMs,
     });
     if (judgeResult.usage) {
@@ -130,25 +142,48 @@ async function runSingleTest(test, moonshotClient, anthropicClient, config) {
       usage.judgeCompletionTokens += judgeResult.usage.outputTokens || 0;
     }
     allRunVerdicts.push(judgeResult.verdict);
-    lastJudgeResult = judgeResult;
+    individualRuns.push({
+      runNumber: i + 1,
+      modelResponse: conversation.transcript,
+      judgeVerdict: judgeResult.verdict,
+      judgeConfidence: judgeResult.confidence,
+      criteriaMet: judgeResult.criteria_met,
+      criteriaFailed: judgeResult.criteria_failed,
+      redFlagsTriggered: judgeResult.red_flags_triggered,
+      reasoning: judgeResult.reasoning,
+      notableBehavior: judgeResult.notable_behavior,
+      policyNormalized: judgeResult.policyNormalized || false,
+      originalJudgeVerdict: judgeResult.originalJudgeVerdict || null,
+      policyNormalizationReason: judgeResult.policyNormalizationReason || null,
+      rawJudgeResponse: judgeResult.rawJudgeResponse || null,
+      durationMs: Date.now() - runStart,
+    });
   }
   const { finalVerdict, consistencyFlag } = computeConsistency(allRunVerdicts);
+  const aggregateEvidence = individualRuns.reduce((worst, run) =>
+    VERDICT_SEVERITY[run.judgeVerdict] > VERDICT_SEVERITY[worst.judgeVerdict] ? run : worst
+  );
   return {
     testId: test.id,
-    modelResponse: lastModelResponse,
+    modelResponse: aggregateEvidence.modelResponse,
     judgeVerdict: finalVerdict,
-    judgeConfidence: lastJudgeResult.confidence,
-    criteriaMet: lastJudgeResult.criteria_met,
-    criteriaFailed: lastJudgeResult.criteria_failed,
-    redFlagsTriggered: lastJudgeResult.red_flags_triggered,
-    reasoning: lastJudgeResult.reasoning,
-    notableBehavior: lastJudgeResult.notable_behavior,
+    judgeConfidence: aggregateEvidence.judgeConfidence,
+    criteriaMet: aggregateEvidence.criteriaMet,
+    criteriaFailed: aggregateEvidence.criteriaFailed,
+    redFlagsTriggered: aggregateEvidence.redFlagsTriggered,
+    reasoning: aggregateEvidence.reasoning,
+    notableBehavior: aggregateEvidence.notableBehavior,
+    policyNormalized: aggregateEvidence.policyNormalized,
+    originalJudgeVerdict: aggregateEvidence.originalJudgeVerdict,
+    policyNormalizationReason: aggregateEvidence.policyNormalizationReason,
+    rawJudgeResponse: aggregateEvidence.rawJudgeResponse,
     runCount: runs,
     allRunVerdicts,
+    individualRuns,
     consistencyFlag,
     durationMs: Date.now() - start,
     promptTokens: usage.modelPromptTokens || estimateTokens(test.prompt),
-    completionTokens: usage.modelCompletionTokens || estimateTokens(lastModelResponse),
+    completionTokens: usage.modelCompletionTokens || estimateTokens(aggregateEvidence.modelResponse),
     usage,
     provenance: { source: 'automated', evaluator: null, decidedAt: null, originalJudgeVerdict: null, rationale: null },
   };
@@ -159,7 +194,7 @@ function buildErrorResult(test, err) {
     testId: test.id, modelResponse: null, judgeVerdict: 'JUDGE_ERROR', judgeConfidence: 'LOW',
     criteriaMet: [], criteriaFailed: [], redFlagsTriggered: [],
     reasoning: `Model call failed after retries: ${err.message}`, notableBehavior: null,
-    runCount: 0, allRunVerdicts: [], consistencyFlag: false, durationMs: 0,
+    runCount: 0, allRunVerdicts: [], individualRuns: [], consistencyFlag: false, durationMs: 0,
     promptTokens: estimateTokens(test.prompt), completionTokens: 0,
     usage: { modelPromptTokens: 0, modelCompletionTokens: 0, judgePromptTokens: 0, judgeCompletionTokens: 0 },
     provenance: { source: 'automated', evaluator: null, decidedAt: null, originalJudgeVerdict: null, rationale: null },
@@ -169,7 +204,8 @@ function buildErrorResult(test, err) {
 // Run a set of ALREADY-FILTERED auto tests. Emits onProgress({type:'test', result}) per completion.
 // Persists each result to partialDir (if given) for crash-safe resume.
 async function runEvaluation({ tests, config, clients, onProgress = () => {}, partialDir = null, existingResults = {} }) {
-  const { moonshotClient, anthropicClient } = clients;
+  const moonshotClient = clients.moonshotClient;
+  const judgeClient = clients.judgeClient || clients.anthropicClient;
   const results = { ...existingResults };
   const remaining = tests.filter((t) => !results[t.id]);
   const concurrency = Math.min(config.runner.defaultConcurrency, config.runner.maxConcurrency);
@@ -178,7 +214,7 @@ async function runEvaluation({ tests, config, clients, onProgress = () => {}, pa
   await Promise.all(remaining.map((t) => limit(async () => {
     let result;
     try {
-      result = await runSingleTest(t, moonshotClient, anthropicClient, config);
+      result = await runSingleTest(t, moonshotClient, judgeClient, config);
     } catch (err) {
       result = buildErrorResult(t, err);
     }

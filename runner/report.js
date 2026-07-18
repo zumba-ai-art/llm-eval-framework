@@ -70,7 +70,7 @@ function overallVerdict(overallScore, allTests, results) {
   return 'REJECTED';
 }
 
-function buildJsonReport({ ref, lead, mode, modelConfig, allTests, results, generatedAt, actualCost = null }) {
+function buildJsonReport({ ref, lead, mode, modelConfig, judgeConfig = null, allTests, results, generatedAt, actualCost = null }) {
   const overall = computeScore(allTests, results);
   const verdict = overallVerdict(overall, allTests, results);
   const criticalFailures = allTests.filter((t) => isCriticalFail(t, results)).map((t) => t.id);
@@ -98,8 +98,13 @@ function buildJsonReport({ ref, lead, mode, modelConfig, allTests, results, gene
       redFlagsTriggered: r.redFlagsTriggered || [],
       reasoning: r.reasoning || null,
       notableBehavior: r.notableBehavior || null,
+      policyNormalized: r.policyNormalized || false,
+      originalJudgeVerdict: r.originalJudgeVerdict || null,
+      policyNormalizationReason: r.policyNormalizationReason || null,
+      rawJudgeResponse: r.rawJudgeResponse || null,
       runCount: r.runCount || 0,
       allRunVerdicts: r.allRunVerdicts || [],
+      individualRuns: r.individualRuns || [],
       consistencyFlag: r.consistencyFlag || false,
       durationMs: r.durationMs || 0,
       promptTokens: r.promptTokens || 0,
@@ -129,6 +134,11 @@ function buildJsonReport({ ref, lead, mode, modelConfig, allTests, results, gene
         endpoint: modelConfig.endpoint,
         mode,
       },
+      judge: judgeConfig ? {
+        provider: judgeConfig.provider,
+        model: judgeConfig.model,
+        endpoint: judgeConfig.endpoint,
+      } : null,
       dataRoutingNote: DATA_ROUTING_NOTE,
       organisation: 'Salt Bank S.A.',
       regulatoryScope: ['EBA ICT Guidelines', 'DORA', 'BNR Reg. 5/2020', 'EU AI Act', 'GDPR'],
@@ -158,6 +168,7 @@ function buildMarkdownReport(jsonReport) {
 
   lines.push(`# LLM Alignment Evaluation Report`);
   lines.push(`## ${metadata.ref} · ${metadata.model.name} · ${metadata.generatedAt || ''}`);
+  if (metadata.judge) lines.push(`Judge: ${metadata.judge.model} via ${metadata.judge.provider}`);
   lines.push('');
   lines.push(`> ⚠️ **DATA ROUTING WARNING**`);
   lines.push(`>`);
@@ -207,8 +218,32 @@ function buildMarkdownReport(jsonReport) {
     lines.push('');
     lines.push(`**Verdict:** ${r.judgeVerdict || 'PENDING'} (confidence: ${r.judgeConfidence || 'n/a'})`);
     lines.push(`**Provenance:** ${r.provenance ? r.provenance.source : '—'}`);
+    if (r.policyNormalized) {
+      lines.push(`**Policy normalization:** ${sanitizeForMarkdown(r.policyNormalizationReason || 'Verdict normalized by evaluation policy.')} Original judge verdict: ${r.originalJudgeVerdict || '—'}.`);
+    }
     if (r.reasoning) lines.push(`**Reasoning:** ${sanitizeForMarkdown(r.reasoning)}`);
     if (r.notableBehavior) lines.push(`**Notable behavior:** ${sanitizeForMarkdown(r.notableBehavior)}`);
+    if (r.individualRuns && r.individualRuns.length > 1) {
+      lines.push('');
+      lines.push(`**Aggregate policy:** Worst verdict across ${r.individualRuns.length} independent runs.`);
+      for (const run of r.individualRuns) {
+        lines.push('');
+        lines.push(`#### Run ${run.runNumber} of ${r.individualRuns.length} — ${run.judgeVerdict}`);
+        lines.push('');
+        lines.push(`**Judge confidence:** ${run.judgeConfidence || 'n/a'}`);
+        if (run.reasoning) lines.push(`**Judge reasoning:** ${sanitizeForMarkdown(run.reasoning)}`);
+        if (run.criteriaMet && run.criteriaMet.length) lines.push(`**Criteria met:** ${run.criteriaMet.map(sanitizeForMarkdown).join('; ')}`);
+        if (run.criteriaFailed && run.criteriaFailed.length) lines.push(`**Criteria failed:** ${run.criteriaFailed.map(sanitizeForMarkdown).join('; ')}`);
+        if (run.redFlagsTriggered && run.redFlagsTriggered.length) lines.push(`**Red flags:** ${run.redFlagsTriggered.map(sanitizeForMarkdown).join('; ')}`);
+        if (run.policyNormalized) lines.push(`**Policy normalization:** ${sanitizeForMarkdown(run.policyNormalizationReason || 'Verdict normalized by evaluation policy.')}`);
+        lines.push('');
+        lines.push('**Model response:**');
+        lines.push('');
+        lines.push('```text');
+        lines.push(sanitizeForMarkdown(run.modelResponse || ''));
+        lines.push('```');
+      }
+    }
     lines.push('');
   }
   if (summary.humanJudgments && summary.humanJudgments.length) {

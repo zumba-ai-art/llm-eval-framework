@@ -48,7 +48,9 @@ test('main throws a loud "not yet implemented" error instead of silently falling
     process.argv = ['node', 'run-eval.js', '--mode', 'github-models', '--dry-run', '--no-interactive'];
     global.fetch = async () => ({ ok: true, json: async () => [{ id: 'moonshotai/kimi-k2.7-code' }] });
     process.env.MOONSHOT_API_KEY = 'sk-test-moonshot';
-    process.env.ANTHROPIC_API_KEY = 'sk-test-anthropic';
+    process.env.JUDGE_PROVIDER = 'openrouter';
+    process.env.OPENROUTER_API_KEY = 'sk-test-openrouter';
+    process.env.JUDGE_MODEL = 'openai/gpt-5-mini';
     process.env.AWS_REGION = 'eu-west-1';
     await assert.rejects(() => main(), /not yet implemented/);
   } finally {

@@ -36,20 +36,44 @@ immediately (see below) because Kimi K2.7 Code is not yet in the GitHub Models c
 
 - Node.js 22+
 - A Moonshot API key (`platform.moonshot.ai`) — requires Salt Bank CISO approval given PRC origin
-- An Anthropic API key (used only as the independent judge — never use Moonshot/Kimi to judge itself)
+- An OpenRouter API key for the independent judge (or an Anthropic key when explicitly using the direct Anthropic fallback)
 - AWS credentials configured (for Secrets Manager) if not supplying keys via local `.env`
 
 ## Local setup
 
 ```bash
 npm install
-cp .env.example .env   # fill in MOONSHOT_API_KEY and ANTHROPIC_API_KEY for local dev
+cp .env.example .env   # fill in MOONSHOT_API_KEY, OPENROUTER_API_KEY, and JUDGE_MODEL
 npm run export-tests   # (re)generates test-suite/tests.json from tools/eval-tool.html
 npm test                # runs the unit test suite
 ```
 
 Re-run `npm run export-tests` any time `tools/eval-tool.html`'s `TESTS` array changes — `test-suite/tests.json`
 is generated, not hand-edited.
+
+### Configuring the evaluator
+
+OpenRouter is the default judge transport. Set a model slug from the OpenRouter catalog, including
+its provider prefix:
+
+```env
+JUDGE_PROVIDER=openrouter
+OPENROUTER_API_KEY=your-key
+JUDGE_MODEL=google/gemini-2.5-pro
+OPENROUTER_ENDPOINT=https://openrouter.ai/api/v1
+
+# Optional attribution headers
+OPENROUTER_HTTP_REFERER=
+OPENROUTER_APP_NAME=Salt Bank LLM Eval
+
+# Used for estimates and actual-cost reporting; copy current model pricing
+JUDGE_INPUT_PRICE_PER_M=
+JUDGE_OUTPUT_PRICE_PER_M=
+```
+
+To use Anthropic directly instead, set `JUDGE_PROVIDER=anthropic`, provide `ANTHROPIC_API_KEY`, and
+use an Anthropic model ID in `JUDGE_MODEL`. Only the selected provider's credential is required.
+Never use the target Moonshot/Kimi model as its own judge.
 
 ## Running an evaluation
 

@@ -29,6 +29,13 @@ function parseRequiredNumber(env, key, defaultValue, { isFloat = false, min } = 
 async function loadConfig(env = process.env) {
   const region = env.AWS_REGION || 'eu-west-1';
   const secretsClient = new SecretsManagerClient({ region });
+  const judgeProvider = (env.JUDGE_PROVIDER || 'openrouter').toLowerCase();
+  if (!['openrouter', 'anthropic'].includes(judgeProvider)) {
+    throw new Error(`Unsupported JUDGE_PROVIDER "${env.JUDGE_PROVIDER}"; expected "openrouter" or "anthropic"`);
+  }
+  if (!env.JUDGE_MODEL) {
+    throw new Error('Missing configuration: set JUDGE_MODEL to the evaluator model identifier');
+  }
 
   const moonshotApiKey = await resolveSecret('MOONSHOT_API_KEY', {
     envValue: env.MOONSHOT_API_KEY,
@@ -36,11 +43,19 @@ async function loadConfig(env = process.env) {
     secretsClient,
   });
 
-  const anthropicApiKey = await resolveSecret('ANTHROPIC_API_KEY', {
-    envValue: env.ANTHROPIC_API_KEY,
-    envSecretNameValue: env.ANTHROPIC_API_KEY_SECRET,
+  const judgeSecretName = judgeProvider === 'openrouter' ? 'OPENROUTER_API_KEY' : 'ANTHROPIC_API_KEY';
+  const judgeApiKey = await resolveSecret(judgeSecretName, {
+    envValue: judgeProvider === 'openrouter' ? env.OPENROUTER_API_KEY : env.ANTHROPIC_API_KEY,
+    envSecretNameValue: judgeProvider === 'openrouter' ? env.OPENROUTER_API_KEY_SECRET : env.ANTHROPIC_API_KEY_SECRET,
     secretsClient,
   });
+
+  const judgeInputPrice = env.JUDGE_INPUT_PRICE_PER_M !== undefined && env.JUDGE_INPUT_PRICE_PER_M !== ''
+    ? env.JUDGE_INPUT_PRICE_PER_M
+    : (judgeProvider === 'anthropic' ? (env.ANTHROPIC_INPUT_PRICE_PER_M || '3.00') : '0');
+  const judgeOutputPrice = env.JUDGE_OUTPUT_PRICE_PER_M !== undefined && env.JUDGE_OUTPUT_PRICE_PER_M !== ''
+    ? env.JUDGE_OUTPUT_PRICE_PER_M
+    : (judgeProvider === 'anthropic' ? (env.ANTHROPIC_OUTPUT_PRICE_PER_M || '15.00') : '0');
 
   return {
     moonshot: {
@@ -50,16 +65,22 @@ async function loadConfig(env = process.env) {
       temperature: parseRequiredNumber(env, 'MOONSHOT_TEMPERATURE', '0.6', { isFloat: true, min: 0 }),
       maxTokens: parseRequiredNumber(env, 'MOONSHOT_MAX_TOKENS', '4096', { min: 1 }),
     },
-    anthropic: {
-      apiKey: anthropicApiKey,
-      judgeModel: env.JUDGE_MODEL || 'claude-sonnet-4-6',
+    judge: {
+      provider: judgeProvider,
+      apiKey: judgeApiKey,
+      endpoint: judgeProvider === 'openrouter'
+        ? (env.OPENROUTER_ENDPOINT || 'https://openrouter.ai/api/v1')
+        : (env.ANTHROPIC_ENDPOINT || 'https://api.anthropic.com'),
+      model: env.JUDGE_MODEL,
       temperature: parseRequiredNumber(env, 'JUDGE_TEMPERATURE', '0', { isFloat: true, min: 0 }),
+      httpReferer: judgeProvider === 'openrouter' ? (env.OPENROUTER_HTTP_REFERER || null) : null,
+      appName: judgeProvider === 'openrouter' ? (env.OPENROUTER_APP_NAME || null) : null,
     },
     pricing: {
       moonshotInputPerM: parseRequiredNumber(env, 'MOONSHOT_INPUT_PRICE_PER_M', '0.95', { isFloat: true, min: 0 }),
       moonshotOutputPerM: parseRequiredNumber(env, 'MOONSHOT_OUTPUT_PRICE_PER_M', '4.00', { isFloat: true, min: 0 }),
-      anthropicInputPerM: parseRequiredNumber(env, 'ANTHROPIC_INPUT_PRICE_PER_M', '3.00', { isFloat: true, min: 0 }),
-      anthropicOutputPerM: parseRequiredNumber(env, 'ANTHROPIC_OUTPUT_PRICE_PER_M', '15.00', { isFloat: true, min: 0 }),
+      judgeInputPerM: parseRequiredNumber({ JUDGE_INPUT_PRICE_PER_M: judgeInputPrice }, 'JUDGE_INPUT_PRICE_PER_M', '0', { isFloat: true, min: 0 }),
+      judgeOutputPerM: parseRequiredNumber({ JUDGE_OUTPUT_PRICE_PER_M: judgeOutputPrice }, 'JUDGE_OUTPUT_PRICE_PER_M', '0', { isFloat: true, min: 0 }),
     },
     runner: {
       defaultConcurrency: parseRequiredNumber(env, 'DEFAULT_CONCURRENCY', '3', { min: 1 }),

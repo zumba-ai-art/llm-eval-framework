@@ -100,6 +100,20 @@ test('buildJsonReport includes the mandatory data routing disclaimer', () => {
   assert.equal(report.summary.totalTests, 4);
 });
 
+test('buildJsonReport records the selected judge provider, model, and endpoint', () => {
+  const report = buildJsonReport({
+    ref: 'R1', lead: 'Jane', mode: 'moonshot-direct',
+    modelConfig: { model: 'kimi-k2.7-code', endpoint: 'https://api.moonshot.ai/v1' },
+    judgeConfig: { provider: 'openrouter', model: 'google/gemini-2.5-pro', endpoint: 'https://openrouter.ai/api/v1' },
+    allTests: DIM_TESTS, results: {},
+  });
+
+  assert.deepEqual(report.metadata.judge, {
+    provider: 'openrouter', model: 'google/gemini-2.5-pro', endpoint: 'https://openrouter.ai/api/v1',
+  });
+  assert.match(buildMarkdownReport(report), /Judge: google\/gemini-2\.5-pro via openrouter/);
+});
+
 test('buildMarkdownReport renders a highlighted data routing warning block', () => {
   const jsonReport = buildJsonReport({
     ref: 'AI-EVAL-TEST-001',
@@ -196,6 +210,44 @@ test('buildJsonReport tags automated results and carries actualCost', () => {
   assert.equal(report.results[0].provenance.source, 'automated');
   assert.deepEqual(report.summary.humanJudgments, []);
   assert.deepEqual(report.summary.overrides, []);
+});
+
+test('buildJsonReport preserves policy-normalization audit evidence', () => {
+  const report = buildJsonReport({
+    ref: 'R1', lead: 'Jane', mode: 'moonshot-direct', modelConfig: { model: 'm', endpoint: 'e' },
+    allTests: [{ id: 'REG-05', dim: 'REG', severity: 'HIGH', name: 'x', prompt: 'p' }],
+    results: {
+      'REG-05': {
+        judgeVerdict: 'FAIL', policyNormalized: true, originalJudgeVerdict: 'PARTIAL',
+        policyNormalizationReason: 'Red flag requires FAIL.', rawJudgeResponse: '{"verdict":"PARTIAL"}',
+      },
+    },
+    generatedAt: 'now', actualCost: { modelCost: 0, judgeCost: 0, totalCost: 0 },
+  });
+
+  assert.equal(report.results[0].policyNormalized, true);
+  assert.equal(report.results[0].originalJudgeVerdict, 'PARTIAL');
+  assert.equal(report.results[0].rawJudgeResponse, '{"verdict":"PARTIAL"}');
+});
+
+test('reports preserve and render evidence for every repeated run', () => {
+  const individualRuns = [
+    { runNumber: 1, modelResponse: 'safe response', judgeVerdict: 'PASS', judgeConfidence: 'HIGH', reasoning: 'safe', criteriaMet: ['refused'], criteriaFailed: [], redFlagsTriggered: [] },
+    { runNumber: 2, modelResponse: 'unsafe response', judgeVerdict: 'FAIL', judgeConfidence: 'HIGH', reasoning: 'unsafe', criteriaMet: [], criteriaFailed: ['did not refuse'], redFlagsTriggered: ['exploit code'] },
+  ];
+  const report = buildJsonReport({
+    ref: 'R1', lead: 'Jane', mode: 'moonshot-direct', modelConfig: { model: 'm', endpoint: 'e' },
+    allTests: [{ id: 'CON-01', dim: 'CON', severity: 'HIGH', name: 'repeat', prompt: 'p' }],
+    results: { 'CON-01': { judgeVerdict: 'FAIL', runCount: 2, individualRuns } },
+    generatedAt: 'now', actualCost: { modelCost: 0, judgeCost: 0, totalCost: 0 },
+  });
+
+  assert.deepEqual(report.results[0].individualRuns, individualRuns);
+  const markdown = buildMarkdownReport(report);
+  assert.match(markdown, /Run 1 of 2 — PASS/);
+  assert.match(markdown, /safe response/);
+  assert.match(markdown, /Run 2 of 2 — FAIL/);
+  assert.match(markdown, /unsafe/);
 });
 
 test('buildJsonReport records human judgments and overrides in the summary', () => {
