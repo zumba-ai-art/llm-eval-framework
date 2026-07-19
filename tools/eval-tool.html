@@ -2084,10 +2084,12 @@ function setRunControlsDisabled(disabled) {
 }
 
 async function loadEstimate() {
-  if (!state.targetId) return;
+  const targetId = state.targetId;
+  if (!targetId) return;
   try {
-    const r = await fetch(`/api/estimate?dim=ALL&target=${encodeURIComponent(state.targetId)}`);
+    const r = await fetch(`/api/estimate?dim=ALL&target=${encodeURIComponent(targetId)}`);
     const c = await r.json();
+    if (state.targetId !== targetId || c.targetId !== targetId) return;
     const el = document.getElementById('runEstimate');
     if (el) el.textContent = `Est. cost ~$${c.totalCost} (model $${c.modelCost} + judge $${c.judgeCost})`;
   } catch (e) { /* passive, non-blocking */ }

@@ -55,7 +55,8 @@ test('served scoring controls load only server-provided target profiles', () => 
 test('estimate, run, and finalize carry the selected target id', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
 
-  assert.match(html, /\/api\/estimate\?[^`]*target=\$\{encodeURIComponent\(state\.targetId\)\}/);
+  assert.match(html, /const targetId = state\.targetId/);
+  assert.match(html, /\/api\/estimate\?[^`]*target=\$\{encodeURIComponent\(targetId\)\}/);
   assert.match(html, /\/api\/run\?[^`]*target=\$\{encodeURIComponent\(state\.targetId\)\}/);
   assert.match(html, /targetId: state\.targetId/);
 });
@@ -66,4 +67,33 @@ test('target selector is locked for the run and restored on every terminal event
   assert.match(html, /setRunControlsDisabled\(true\)/);
   assert.match(html, /addEventListener\('done',[\s\S]*setRunControlsDisabled\(false\)/);
   assert.match(html, /addEventListener\('error',[\s\S]*setRunControlsDisabled\(false\)/);
+});
+
+test('loadEstimate keeps the current target estimate when an older request resolves last', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
+  const match = html.match(/async function loadEstimate\(\) \{[\s\S]*?\r?\n\}\r?\n\r?\nfunction runAutomatedSuite/);
+  assert.ok(match, 'expected the estimate loader');
+  const source = match[0].replace(/\r?\n\r?\nfunction runAutomatedSuite$/, '');
+  const pending = [];
+  const estimate = { textContent: '' };
+  const sandbox = {
+    state: { targetId: 'A' },
+    encodeURIComponent,
+    document: { getElementById: (id) => id === 'runEstimate' ? estimate : null },
+    fetch: (url) => new Promise(resolve => pending.push({ url, resolve })),
+  };
+
+  vm.runInNewContext(source, sandbox);
+  const first = sandbox.loadEstimate();
+  sandbox.state.targetId = 'B';
+  const second = sandbox.loadEstimate();
+  assert.match(pending[0].url, /target=A/);
+  assert.match(pending[1].url, /target=B/);
+
+  pending[1].resolve({ json: async () => ({ targetId: 'B', totalCost: 2, modelCost: 1, judgeCost: 1 }) });
+  await second;
+  pending[0].resolve({ json: async () => ({ targetId: 'A', totalCost: 1, modelCost: 0.5, judgeCost: 0.5 }) });
+  await first;
+
+  assert.match(estimate.textContent, /\$2/);
 });
