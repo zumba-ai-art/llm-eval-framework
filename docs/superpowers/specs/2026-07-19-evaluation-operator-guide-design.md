@@ -8,11 +8,25 @@ The guide complements rather than replaces `README.md` and `docs/SETUP.md`:
 
 - `README.md` remains the short project entry point.
 - `docs/SETUP.md` remains the configuration reference.
-- `docs/EVALUATION-GUIDE.md` becomes the step-by-step operating procedure.
+- `docs/evaluation-guide.html` becomes the step-by-step operating procedure.
 
 ## Audience and Scope
 
 The guide is for evaluation operators, compliance reviewers, and release owners. It does not explain how to modify the suite, runner internals, or application code.
+
+It is a standalone HTML document that opens directly in a browser and is also linkable from the repository. Styling and visual elements are self-contained: no CDN, build step, JavaScript framework, external images, or network access is required.
+
+## Visual Design
+
+Use visual aids only where they reduce procedural ambiguity:
+
+- A four-stage flow diagram: prepare, run, score, retain.
+- Browser, CLI, scheduled, and offline/manual path cards.
+- A verdict/provenance reference table with status chips.
+- A post-run audit checklist styled as a printable checklist.
+- Warning and troubleshooting callouts for data routing, target/judge independence, and incomplete results.
+
+The document must remain readable when printed or viewed without color. It uses semantic headings, regular HTML tables/lists, sufficient contrast, and text labels alongside any color-based status indicator.
 
 It covers four supported operating paths:
 
@@ -45,4 +59,4 @@ It covers four supported operating paths:
 
 ## Success Criteria
 
-A new evaluator can clone the repository, follow the guide to configure an authorized target and independent judge, complete a browser or CLI evaluation, score required manual tests, generate a provenance-tagged report, and understand how to preserve it as audit evidence.
+A new evaluator can clone the repository, open the HTML guide, follow it to configure an authorized target and independent judge, complete a browser or CLI evaluation, score required manual tests, generate a provenance-tagged report, and understand how to preserve it as audit evidence.
