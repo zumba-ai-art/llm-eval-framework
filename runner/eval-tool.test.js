@@ -43,3 +43,27 @@ test('repeat-test cards render each retained run instead of only the aggregate r
   assert.match(html, /result\.individualRuns/);
   assert.match(html, /Run \$\{run\.runNumber\} of \$\{result\.individualRuns\.length\}/);
 });
+
+test('served scoring controls load only server-provided target profiles', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
+
+  assert.match(html, /fetch\('\/api\/targets'\)/);
+  assert.match(html, /id="targetSelect"/);
+  assert.doesNotMatch(html, /targetEndpoint|targetApiKey/);
+});
+
+test('estimate, run, and finalize carry the selected target id', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
+
+  assert.match(html, /\/api\/estimate\?[^`]*target=\$\{encodeURIComponent\(state\.targetId\)\}/);
+  assert.match(html, /\/api\/run\?[^`]*target=\$\{encodeURIComponent\(state\.targetId\)\}/);
+  assert.match(html, /targetId: state\.targetId/);
+});
+
+test('target selector is locked for the run and restored on every terminal event', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
+
+  assert.match(html, /setRunControlsDisabled\(true\)/);
+  assert.match(html, /addEventListener\('done',[\s\S]*setRunControlsDisabled\(false\)/);
+  assert.match(html, /addEventListener\('error',[\s\S]*setRunControlsDisabled\(false\)/);
+});

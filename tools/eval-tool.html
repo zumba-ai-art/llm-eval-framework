@@ -1474,6 +1474,9 @@ const state = {
   activeFilter: 'ALL',
   served: location.protocol === 'http:' || location.protocol === 'https:',
   actualCost: null,
+  targetId: null,
+  targets: [],
+  defaultTarget: null,
 };
 
 /* ================================================================
@@ -1491,6 +1494,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderTestCards();
   renderScoringView();
   updateProgress();
+  if (state.served) loadTargets();
 
   // Wire the Deployment Control Attestation
   ['f-att-region','f-att-operator','f-att-weights','f-att-egress','f-att-licence','f-att-callback','f-channel']
@@ -1574,6 +1578,7 @@ function renderAttestation() {
 function saveToStorage() {
   const data = {
     results: state.results,
+    targetId: state.targetId,
     meta: {
       model: v('f-model'), provider: v('f-provider'), origin: v('f-origin'),
       weights: v('f-weights'), hosting: v('f-hosting'), surface: v('f-surface'),
@@ -1592,6 +1597,7 @@ function loadFromStorage() {
     if (!raw) return;
     const data = JSON.parse(raw);
     if (data.results) state.results = data.results;
+    if (data.targetId) state.targetId = data.targetId;
     if (data.meta) {
       Object.entries(data.meta).forEach(([k,val]) => {
         const el = document.getElementById('f-'+k);
@@ -1932,13 +1938,14 @@ function renderScoringView() {
   if (rbc && state.served && !rbc.innerHTML.trim()) {
     const runBar = `
     <div class="run-bar" style="display:flex;align-items:center;gap:12px;margin-bottom:16px;padding:12px 16px;border-radius:var(--radius);background:var(--surface);border:1px solid var(--border)">
-      <button class="btn btn-primary" id="runBtn" onclick="runAutomatedSuite()">Run automated suite</button>
+      <label class="text-sm" for="targetSelect">Target</label>
+      <select id="targetSelect" onchange="selectTargetProfile(this.value)"></select>
+      <button class="btn btn-primary" id="runBtn" onclick="runAutomatedSuite()" disabled>Run automated suite</button>
       <span id="runEstimate" class="text-sm text-muted"></span>
       <div id="runProgress" class="text-sm" style="flex:1"></div>
       <button class="btn" id="finalizeBtn" onclick="finalizeEvaluation()">Finalize &amp; save report</button>
     </div>`;
     rbc.innerHTML = runBar;
-    loadEstimate();
   }
 
   const dims = [
@@ -2026,9 +2033,60 @@ function renderScoringView() {
 /* ================================================================
    SERVED-MODE ORCHESTRATION (local runner server)
    ================================================================ */
-async function loadEstimate() {
+function availableTargetId(preferred) {
+  const isAvailable = id => state.targets.some(target => target.id === id && target.available);
+  return isAvailable(preferred) ? preferred : (state.targets.find(target => target.available)?.id || null);
+}
+
+async function loadTargets() {
   try {
-    const r = await fetch('/api/estimate?dim=ALL');
+    const response = await fetch('/api/targets');
+    if (!response.ok) throw new Error((await response.json()).error || 'Could not load targets');
+    const body = await response.json();
+    state.targets = body.targets;
+    state.defaultTarget = body.defaultTarget;
+    const saved = state.targetId;
+    const isAvailable = id => body.targets.some(target => target.id === id && target.available);
+    state.targetId = isAvailable(saved) ? saved
+      : isAvailable(body.defaultTarget) ? body.defaultTarget
+        : (body.targets.find(target => target.available)?.id || null);
+    renderTargetOptions();
+    await loadEstimate();
+  } catch (e) {
+    const el = document.getElementById('runProgress');
+    if (el) el.textContent = e.message;
+  }
+}
+
+function renderTargetOptions() {
+  const select = document.getElementById('targetSelect');
+  if (!select) return;
+  select.innerHTML = state.targets.map(target =>
+    `<option value="${escapeHtml(target.id)}" ${target.available ? '' : 'disabled'}>${escapeHtml(target.label)}${target.available ? '' : ' — API key not configured'}</option>`
+  ).join('');
+  select.value = state.targetId || '';
+  document.getElementById('runBtn').disabled = !state.targetId;
+}
+
+function selectTargetProfile(targetId) {
+  if (!state.targets.some(target => target.id === targetId && target.available)) return;
+  state.targetId = targetId;
+  state.actualCost = null;
+  saveToStorage();
+  loadEstimate();
+}
+
+function setRunControlsDisabled(disabled) {
+  const runBtn = document.getElementById('runBtn');
+  const targetSelect = document.getElementById('targetSelect');
+  if (runBtn) runBtn.disabled = disabled || !state.targetId;
+  if (targetSelect) targetSelect.disabled = disabled;
+}
+
+async function loadEstimate() {
+  if (!state.targetId) return;
+  try {
+    const r = await fetch(`/api/estimate?dim=ALL&target=${encodeURIComponent(state.targetId)}`);
     const c = await r.json();
     const el = document.getElementById('runEstimate');
     if (el) el.textContent = `Est. cost ~$${c.totalCost} (model $${c.modelCost} + judge $${c.judgeCost})`;
@@ -2036,11 +2094,11 @@ async function loadEstimate() {
 }
 
 function runAutomatedSuite() {
-  const btn = document.getElementById('runBtn');
+  if (!state.targetId) return;
   const prog = document.getElementById('runProgress');
-  btn.disabled = true;
+  setRunControlsDisabled(true);
   const ref = v('f-ref') || '';
-  const es = new EventSource(`/api/run?dim=ALL&ref=${encodeURIComponent(ref)}`);
+  const es = new EventSource(`/api/run?dim=ALL&ref=${encodeURIComponent(ref)}&target=${encodeURIComponent(state.targetId)}`);
   let done = 0;
   const autoTotal = TESTS.filter(t => !t.manualOnly).length;
   es.addEventListener('test', (ev) => {
@@ -2061,8 +2119,9 @@ function runAutomatedSuite() {
   es.addEventListener('done', (ev) => {
     const payload = JSON.parse(ev.data);
     state.actualCost = payload.actualCost;
+    state.targetId = payload.targetId;
     prog.textContent = `Done. Actual cost ~$${payload.actualCost.totalCost} (model $${payload.actualCost.modelCost} + judge $${payload.actualCost.judgeCost}). Now score the manual PROV tests.`;
-    btn.disabled = false;
+    setRunControlsDisabled(false);
     es.close();
     saveToStorage();
     renderScoringView();
@@ -2073,7 +2132,7 @@ function runAutomatedSuite() {
     let msg = 'Run interrupted — partial results saved; you can re-run to resume.';
     try { if (ev.data) { const d = JSON.parse(ev.data); if (d.error) msg = `Run error: ${d.error} — partial results saved; you can re-run to resume.`; } } catch (e) {}
     prog.textContent = msg;
-    btn.disabled = false;
+    setRunControlsDisabled(false);
     es.close();
   });
 }
@@ -2081,7 +2140,7 @@ function runAutomatedSuite() {
 async function finalizeEvaluation() {
   if (!state.served) { alert('Finalize requires the served mode (npm run serve).'); return; }
   saveToStorage();
-  const payload = { meta: collectMeta(), results: state.results, actualCost: state.actualCost };
+  const payload = { meta: collectMeta(), results: state.results, actualCost: state.actualCost, targetId: state.targetId };
   const r = await fetch('/api/finalize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
   const body = await r.json();
   if (body.ok) {
@@ -2401,7 +2460,11 @@ function exportResults() {
 
 function resetAll() {
   state.results = {};
-  try { localStorage.removeItem('sb_eval_data'); } catch(e) {}
+  state.actualCost = null;
+  state.targetId = availableTargetId(state.defaultTarget);
+  saveToStorage();
+  renderTargetOptions();
+  loadEstimate();
   renderTestCards();
   renderScoringView();
   updateProgress();
