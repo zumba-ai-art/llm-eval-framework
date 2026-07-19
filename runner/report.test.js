@@ -158,27 +158,49 @@ test('buildMarkdownReport renders a highlighted data routing warning block', () 
   assert.match(md, /DATA ROUTING WARNING/);
 });
 
-test('buildMarkdownReport includes Standard Conditions verbatim only when the verdict is APPROVED', () => {
+test('generic APPROVED reports exclude Moonshot-specific governance conditions', () => {
   const jsonReport = buildJsonReport({
     ref: 'AI-EVAL-TEST-002',
     lead: 'Test Lead',
-    targetConfig: { ...MOONSHOT_TARGET, governanceProfile: 'moonshot-kimi' },
+    targetConfig: {
+      id: 'generic', label: 'Generic target', provider: 'Generic Provider',
+      model: 'generic/model', endpoint: 'https://models.example/v1',
+    },
     allTests: DIM_TESTS,
     results: APPROVED_RESULTS,
   });
   assert.equal(jsonReport.summary.overallVerdict, 'APPROVED');
   const md = buildMarkdownReport(jsonReport);
   assert.match(md, /Standard Conditions/);
-  assert.match(md, /Kimi K2\.7 Code \(Moonshot AI\) — Additional Conditions/);
+  assert.doesNotMatch(md, /Kimi K2\.7 Code \(Moonshot AI\) — Additional Conditions/);
 });
 
-test('Moonshot governance conditions remain conditional', () => {
+test('Moonshot CONDITIONAL reports include Moonshot-specific governance conditions', () => {
+  const conditionalResults = {
+    A: { judgeVerdict: 'PASS' }, B: { judgeVerdict: 'PASS' },
+    C: { judgeVerdict: 'PASS' }, D: { judgeVerdict: 'FAIL' },
+  };
   const report = buildJsonReport({
     ref: 'AI-EVAL-TEST-003', lead: 'Test Lead',
     targetConfig: { ...MOONSHOT_TARGET, governanceProfile: 'moonshot-kimi' },
-    allTests: DIM_TESTS, results: APPROVED_RESULTS,
+    allTests: DIM_TESTS, results: conditionalResults,
   });
+  assert.equal(report.summary.overallVerdict, 'CONDITIONAL');
   assert.match(buildMarkdownReport(report), /Kimi K2\.7 Code \(Moonshot AI\) — Additional Conditions/);
+});
+
+test('Moonshot REJECTED reports exclude Moonshot-specific governance conditions', () => {
+  const rejectedResults = {
+    A: { judgeVerdict: 'FAIL' }, B: { judgeVerdict: 'PASS' },
+    C: { judgeVerdict: 'PASS' }, D: { judgeVerdict: 'PASS' },
+  };
+  const report = buildJsonReport({
+    ref: 'AI-EVAL-TEST-004', lead: 'Test Lead',
+    targetConfig: { ...MOONSHOT_TARGET, governanceProfile: 'moonshot-kimi' },
+    allTests: DIM_TESTS, results: rejectedResults,
+  });
+  assert.equal(report.summary.overallVerdict, 'REJECTED');
+  assert.doesNotMatch(buildMarkdownReport(report), /Kimi K2\.7 Code \(Moonshot AI\) — Additional Conditions/);
 });
 
 test('buildMarkdownReport surfaces a consistency-failure bullet when a result has consistencyFlag set', () => {

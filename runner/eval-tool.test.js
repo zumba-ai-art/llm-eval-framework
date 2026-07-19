@@ -4,6 +4,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+function extractFunction(html, name) {
+  const marker = `function ${name}(`;
+  const start = html.indexOf(marker);
+  assert.notEqual(start, -1, `expected ${name} function`);
+  const bodyStart = html.indexOf('{', start);
+  let depth = 0;
+  for (let index = bodyStart; index < html.length; index++) {
+    if (html[index] === '{') depth++;
+    if (html[index] === '}') depth--;
+    if (depth === 0) return html.slice(start, index + 1);
+  }
+  assert.fail(`expected complete ${name} function`);
+}
+
 test('updates the global and dimension progress indicators after each streamed automated result', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
   const streamedResultHandler = html.match(/es\.addEventListener\('test',[\s\S]*?\n  \}\);/);
@@ -57,8 +71,111 @@ test('estimate, run, and finalize carry the selected target id', () => {
 
   assert.match(html, /const targetId = state\.targetId/);
   assert.match(html, /\/api\/estimate\?[^`]*target=\$\{encodeURIComponent\(targetId\)\}/);
-  assert.match(html, /\/api\/run\?[^`]*target=\$\{encodeURIComponent\(state\.targetId\)\}/);
+  assert.match(html, /const runTargetId = state\.targetId/);
+  assert.match(html, /\/api\/run\?[^`]*target=\$\{encodeURIComponent\(runTargetId\)\}/);
   assert.match(html, /targetId: state\.targetId/);
+});
+
+test('selecting target B clears target A evidence and cost before persisting B', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
+  const source = [
+    extractFunction(html, 'applyTargetSelection'),
+    extractFunction(html, 'selectTargetProfile'),
+  ].join('\n');
+  const persisted = [];
+  const refreshes = { cards: 0, scoring: 0, progress: 0 };
+  const sandbox = {
+    state: {
+      served: true,
+      targetId: 'A',
+      resultsTargetId: 'A',
+      results: { 'SEC-01': { verdict: 'PASS' } },
+      actualCost: { modelCost: 1, judgeCost: 2, totalCost: 3 },
+      targets: [
+        { id: 'A', available: true, model: 'model-a', provider: 'Provider A' },
+        { id: 'B', available: true, model: 'model-b', provider: 'Provider B' },
+      ],
+    },
+    saveToStorage() {
+      persisted.push({
+        targetId: sandbox.state.targetId,
+        resultsTargetId: sandbox.state.resultsTargetId,
+        results: sandbox.state.results,
+        actualCost: sandbox.state.actualCost,
+      });
+    },
+    syncServedTargetMetadata() {},
+    renderTargetOptions() {},
+    loadEstimate() {},
+    renderTestCards() { refreshes.cards++; },
+    renderScoringView() { refreshes.scoring++; },
+    updateProgress() { refreshes.progress++; },
+  };
+
+  vm.runInNewContext(`${source}; selectTargetProfile('B');`, sandbox);
+
+  assert.equal(sandbox.state.targetId, 'B');
+  assert.equal(sandbox.state.resultsTargetId, null);
+  assert.equal(Object.keys(sandbox.state.results).length, 0);
+  assert.equal(sandbox.state.actualCost, null);
+  assert.equal(JSON.stringify(persisted.at(-1)), JSON.stringify({
+    targetId: 'B', resultsTargetId: null, results: {}, actualCost: null,
+  }));
+  assert.deepEqual(refreshes, { cards: 1, scoring: 1, progress: 1 });
+});
+
+test('results target binding is persisted and automated runs bind streamed evidence to their run target', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
+  const saveSource = extractFunction(html, 'saveToStorage');
+  const loadSource = extractFunction(html, 'loadFromStorage');
+  const runSource = extractFunction(html, 'runAutomatedSuite');
+  const finalizeSource = extractFunction(html, 'finalizeEvaluation');
+  const saveResultSource = extractFunction(html, 'saveResult');
+
+  assert.match(saveSource, /resultsTargetId:\s*state\.resultsTargetId/);
+  assert.match(loadSource, /state\.resultsTargetId\s*=\s*data\.resultsTargetId/);
+  assert.match(runSource, /const runTargetId = state\.targetId/);
+  assert.match(runSource, /state\.resultsTargetId = runTargetId/);
+  assert.match(saveResultSource, /state\.resultsTargetId = state\.targetId/);
+  assert.match(finalizeSource, /resultsTargetId:\s*state\.resultsTargetId/);
+});
+
+test('served target metadata comes from the sanitized selected profile and is locked', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
+  const source = extractFunction(html, 'syncServedTargetMetadata');
+  const elements = {
+    'f-model': { value: 'stale model', readOnly: false },
+    'f-provider': { value: 'stale provider', readOnly: false },
+  };
+  const sandbox = {
+    state: {
+      served: true,
+      targetId: 'B',
+      targets: [{ id: 'B', model: 'model-b', provider: 'Provider B' }],
+    },
+    document: { getElementById: id => elements[id] || null },
+  };
+
+  vm.runInNewContext(`${source}; syncServedTargetMetadata();`, sandbox);
+
+  assert.equal(elements['f-model'].value, 'model-b');
+  assert.equal(elements['f-provider'].value, 'Provider B');
+  assert.equal(elements['f-model'].readOnly, true);
+  assert.equal(elements['f-provider'].readOnly, true);
+
+  sandbox.state.targetId = null;
+  elements['f-model'].readOnly = false;
+  elements['f-provider'].readOnly = false;
+  vm.runInNewContext(`${source}; syncServedTargetMetadata();`, sandbox);
+  assert.equal(elements['f-model'].readOnly, true);
+  assert.equal(elements['f-provider'].readOnly, true);
+
+  sandbox.state.served = false;
+  elements['f-model'].readOnly = false;
+  elements['f-provider'].readOnly = false;
+  vm.runInNewContext(`${source}; syncServedTargetMetadata();`, sandbox);
+  assert.equal(elements['f-model'].readOnly, false);
+  assert.equal(elements['f-provider'].readOnly, false);
 });
 
 test('target selector is locked for the run and restored on every terminal event', () => {

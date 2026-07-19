@@ -20,7 +20,7 @@ const CONFIG = {
         temperature: 0, maxTokens: 1000, inputPricePerM: 1, outputPricePerM: 2,
       },
       {
-        id: 'remote-b', label: 'Remote B', provider: 'openai-compatible', endpoint: 'https://b.example/v1',
+        id: 'remote-b', label: 'Remote B', provider: 'Provider B', endpoint: 'https://b.example/v1',
         model: 'model-b', apiKeyEnv: 'REMOTE_B_API_KEY', apiKey: 'sk-secret-b', available: true,
         temperature: 0, maxTokens: 1000, inputPricePerM: 3, outputPricePerM: 4,
       },
@@ -144,7 +144,7 @@ test('GET /api/run streams a test event per auto test then done', async () => {
 
 test('POST /api/finalize writes a schema-1.1 report and returns its path', async () => {
   await withServer({}, async (base, outDir) => {
-    const state = { targetId: 'remote-b', meta: { ref: 'R1', lead: 'Jane' }, results: {
+    const state = { targetId: 'remote-b', resultsTargetId: 'remote-b', meta: { ref: 'R1', lead: 'Jane' }, results: {
       'SEC-01': { verdict: 'PASS', judgeVerdict: 'PASS', provenance: { source: 'automated' } },
       'PROV-01': { verdict: 'FAIL', provenance: { source: 'manual', evaluator: 'Jane', decidedAt: '2026-07-08T00:00:00Z', rationale: 'x' } },
     } };
@@ -156,15 +156,32 @@ test('POST /api/finalize writes a schema-1.1 report and returns its path', async
     assert.equal(written.metadata.judge.provider, 'openrouter');
     assert.equal(written.metadata.judge.model, 'openai/gpt-5-mini');
     assert.equal(written.metadata.model.modelId, 'model-b');
+    assert.equal(written.metadata.model.provider, 'Provider B');
+    assert.equal(written.metadata.model.mode, 'openai-compatible');
     assert.deepEqual(written.summary.humanJudgments, ['PROV-01']);
   });
 });
 
-test('POST /api/finalize uses the default target when state has no targetId', async () => {
+test('POST /api/finalize rejects non-empty results whose target binding is missing or mismatched', async () => {
   await withServer({}, async (base) => {
-    const state = { meta: { ref: 'R-default' }, results: {
+    const results = {
       'SEC-01': { verdict: 'PASS', judgeVerdict: 'PASS', provenance: { source: 'automated' } },
-    } };
+    };
+    for (const state of [
+      { targetId: 'remote-b', meta: { ref: 'R-missing' }, results },
+      { targetId: 'remote-b', resultsTargetId: 'remote-a', meta: { ref: 'R-mismatch' }, results },
+    ]) {
+      const res = await fetch(`${base}/api/finalize`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(state) });
+      const body = await res.json();
+      assert.equal(res.status, 400);
+      assert.match(body.error, /results target.*selected target/i);
+    }
+  });
+});
+
+test('POST /api/finalize uses the default target for backward-safe empty results', async () => {
+  await withServer({}, async (base) => {
+    const state = { meta: { ref: 'R-default' }, results: {} };
     const res = await fetch(`${base}/api/finalize`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(state) });
     const body = await res.json();
     const written = JSON.parse(require('node:fs').readFileSync(body.jsonPath, 'utf8'));

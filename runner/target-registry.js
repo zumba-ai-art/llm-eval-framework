@@ -10,6 +10,15 @@ function validateEndpoint(id, value) {
   if (!['http:', 'https:'].includes(endpoint.protocol)) {
     throw new Error(`Target "${id}" endpoint must use HTTP or HTTPS`);
   }
+  if (endpoint.username || endpoint.password) {
+    throw new Error(`Target "${id}" endpoint must not include credentials`);
+  }
+  if (endpoint.search || value.includes('?')) {
+    throw new Error(`Target "${id}" endpoint must not include a query string`);
+  }
+  if (endpoint.hash || value.includes('#')) {
+    throw new Error(`Target "${id}" endpoint must not include a fragment`);
+  }
 }
 
 function validateProfile(profile, seen) {
@@ -21,6 +30,12 @@ function validateProfile(profile, seen) {
   }
   for (const key of ['id', 'label', 'provider', 'endpoint', 'model']) {
     if (typeof profile[key] !== 'string' || !profile[key].trim()) throw new Error(`Target profile is missing ${key}`);
+  }
+  for (const key of ['apiKeyEnv', 'dataRoutingNote', 'governanceProfile']) {
+    if (Object.prototype.hasOwnProperty.call(profile, key)
+      && (typeof profile[key] !== 'string' || !profile[key].trim())) {
+      throw new Error(`Target "${profile.id}" ${key} must be a non-empty string when present`);
+    }
   }
   if (seen.has(profile.id)) throw new Error(`Duplicate target id "${profile.id}"`);
   seen.add(profile.id);

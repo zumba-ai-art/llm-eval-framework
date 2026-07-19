@@ -106,12 +106,20 @@ function createApp({
         const state = JSON.parse(await readBody(req));
         const target = selectRequestTarget(res, state.targetId || config.targets.defaultTarget);
         if (!target) return;
+        const hasResults = state.results && typeof state.results === 'object'
+          && Object.keys(state.results).length > 0;
+        if (hasResults && state.resultsTargetId !== target.id) {
+          sendJson(res, 400, {
+            error: `Results target must be present and match selected target "${target.id}"`,
+          });
+          return;
+        }
         const { results, meta } = normalizeForReport(state);
         const report = buildJsonReport({
           ref: meta.ref || `AI-EVAL-${Date.now()}`,
           lead: meta.lead || null,
-          mode: target.provider,
-          modelConfig: target,
+          mode: 'openai-compatible',
+          targetConfig: target,
           judgeConfig: config.judge,
           allTests: tests,
           results,

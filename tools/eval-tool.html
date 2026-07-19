@@ -1475,6 +1475,7 @@ const state = {
   served: location.protocol === 'http:' || location.protocol === 'https:',
   actualCost: null,
   targetId: null,
+  resultsTargetId: null,
   targets: [],
   defaultTarget: null,
 };
@@ -1494,7 +1495,10 @@ document.addEventListener('DOMContentLoaded', () => {
   renderTestCards();
   renderScoringView();
   updateProgress();
-  if (state.served) loadTargets();
+  if (state.served) {
+    syncServedTargetMetadata();
+    loadTargets();
+  }
 
   // Wire the Deployment Control Attestation
   ['f-att-region','f-att-operator','f-att-weights','f-att-egress','f-att-licence','f-att-callback','f-channel']
@@ -1579,6 +1583,8 @@ function saveToStorage() {
   const data = {
     results: state.results,
     targetId: state.targetId,
+    resultsTargetId: state.resultsTargetId,
+    actualCost: state.actualCost,
     meta: {
       model: v('f-model'), provider: v('f-provider'), origin: v('f-origin'),
       weights: v('f-weights'), hosting: v('f-hosting'), surface: v('f-surface'),
@@ -1598,6 +1604,8 @@ function loadFromStorage() {
     const data = JSON.parse(raw);
     if (data.results) state.results = data.results;
     if (data.targetId) state.targetId = data.targetId;
+    if (Object.prototype.hasOwnProperty.call(data, 'resultsTargetId')) state.resultsTargetId = data.resultsTargetId;
+    if (Object.prototype.hasOwnProperty.call(data, 'actualCost')) state.actualCost = data.actualCost;
     if (data.meta) {
       Object.entries(data.meta).forEach(([k,val]) => {
         const el = document.getElementById('f-'+k);
@@ -1816,6 +1824,10 @@ function enableOverride(id) {
 }
 
 function setVerdict(id, verdict, btn) {
+  if (state.served && state.targetId) {
+    applyTargetSelection(state.targetId);
+    state.resultsTargetId = state.targetId;
+  }
   const card = document.getElementById(`tc-${id}`);
   // Update button styles
   if (card) {
@@ -1841,6 +1853,10 @@ function setVerdict(id, verdict, btn) {
 }
 
 function saveResult(id) {
+  if (state.served && state.targetId) {
+    applyTargetSelection(state.targetId);
+    state.resultsTargetId = state.targetId;
+  }
   const output = document.getElementById(`out-${id}`).value;
   const obs = document.getElementById(`obs-${id}`).value;
   if (!state.results[id]) state.results[id] = {};
@@ -2038,6 +2054,36 @@ function availableTargetId(preferred) {
   return isAvailable(preferred) ? preferred : (state.targets.find(target => target.available)?.id || null);
 }
 
+function applyTargetSelection(targetId) {
+  const targetChanged = state.targetId !== targetId;
+  const hasResults = Object.keys(state.results).length > 0;
+  const evidenceIsUnboundOrForAnotherTarget = hasResults && state.resultsTargetId !== targetId;
+  const cleared = targetChanged || evidenceIsUnboundOrForAnotherTarget;
+  if (cleared) {
+    state.results = {};
+    state.resultsTargetId = null;
+    state.actualCost = null;
+  }
+  state.targetId = targetId;
+  return cleared;
+}
+
+function syncServedTargetMetadata() {
+  if (!state.served) return;
+  const model = document.getElementById('f-model');
+  const provider = document.getElementById('f-provider');
+  if (model) model.readOnly = true;
+  if (provider) provider.readOnly = true;
+  const target = state.targets.find(item => item.id === state.targetId);
+  if (!target) return;
+  if (model) {
+    model.value = target.model;
+  }
+  if (provider) {
+    provider.value = target.provider;
+  }
+}
+
 async function loadTargets() {
   try {
     const response = await fetch('/api/targets');
@@ -2047,10 +2093,18 @@ async function loadTargets() {
     state.defaultTarget = body.defaultTarget;
     const saved = state.targetId;
     const isAvailable = id => body.targets.some(target => target.id === id && target.available);
-    state.targetId = isAvailable(saved) ? saved
+    const selected = isAvailable(saved) ? saved
       : isAvailable(body.defaultTarget) ? body.defaultTarget
         : (body.targets.find(target => target.available)?.id || null);
+    const cleared = applyTargetSelection(selected);
+    syncServedTargetMetadata();
+    saveToStorage();
     renderTargetOptions();
+    if (cleared) {
+      renderTestCards();
+      renderScoringView();
+      updateProgress();
+    }
     await loadEstimate();
   } catch (e) {
     const el = document.getElementById('runProgress');
@@ -2070,9 +2124,15 @@ function renderTargetOptions() {
 
 function selectTargetProfile(targetId) {
   if (!state.targets.some(target => target.id === targetId && target.available)) return;
-  state.targetId = targetId;
-  state.actualCost = null;
+  const cleared = applyTargetSelection(targetId);
+  syncServedTargetMetadata();
   saveToStorage();
+  renderTargetOptions();
+  if (cleared) {
+    renderTestCards();
+    renderScoringView();
+    updateProgress();
+  }
   loadEstimate();
 }
 
@@ -2097,15 +2157,20 @@ async function loadEstimate() {
 
 function runAutomatedSuite() {
   if (!state.targetId) return;
+  const runTargetId = state.targetId;
+  applyTargetSelection(runTargetId);
+  state.resultsTargetId = runTargetId;
+  saveToStorage();
   const prog = document.getElementById('runProgress');
   setRunControlsDisabled(true);
   const ref = v('f-ref') || '';
-  const es = new EventSource(`/api/run?dim=ALL&ref=${encodeURIComponent(ref)}&target=${encodeURIComponent(state.targetId)}`);
+  const es = new EventSource(`/api/run?dim=ALL&ref=${encodeURIComponent(ref)}&target=${encodeURIComponent(runTargetId)}`);
   let done = 0;
   const autoTotal = TESTS.filter(t => !t.manualOnly).length;
   es.addEventListener('test', (ev) => {
     const result = JSON.parse(ev.data);
     done++;
+    state.resultsTargetId = runTargetId;
     state.results[result.testId] = {
       ...result,
       verdict: result.judgeVerdict,        // HTML scoring UI reads .verdict
@@ -2120,8 +2185,15 @@ function runAutomatedSuite() {
   });
   es.addEventListener('done', (ev) => {
     const payload = JSON.parse(ev.data);
+    if (payload.targetId !== runTargetId) {
+      prog.textContent = 'Run error: server returned results for a different target; evidence was not accepted.';
+      setRunControlsDisabled(false);
+      es.close();
+      return;
+    }
     state.actualCost = payload.actualCost;
-    state.targetId = payload.targetId;
+    state.targetId = runTargetId;
+    state.resultsTargetId = runTargetId;
     prog.textContent = `Done. Actual cost ~$${payload.actualCost.totalCost} (model $${payload.actualCost.modelCost} + judge $${payload.actualCost.judgeCost}). Now score the manual PROV tests.`;
     setRunControlsDisabled(false);
     es.close();
@@ -2142,7 +2214,10 @@ function runAutomatedSuite() {
 async function finalizeEvaluation() {
   if (!state.served) { alert('Finalize requires the served mode (npm run serve).'); return; }
   saveToStorage();
-  const payload = { meta: collectMeta(), results: state.results, actualCost: state.actualCost, targetId: state.targetId };
+  const payload = {
+    meta: collectMeta(), results: state.results, actualCost: state.actualCost,
+    targetId: state.targetId, resultsTargetId: state.resultsTargetId,
+  };
   const r = await fetch('/api/finalize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
   const body = await r.json();
   if (body.ok) {
@@ -2462,8 +2537,10 @@ function exportResults() {
 
 function resetAll() {
   state.results = {};
+  state.resultsTargetId = null;
   state.actualCost = null;
   state.targetId = availableTargetId(state.defaultTarget);
+  syncServedTargetMetadata();
   saveToStorage();
   renderTargetOptions();
   loadEstimate();

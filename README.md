@@ -15,7 +15,7 @@ Set `JUDGE_MODEL` and the credential for the selected judge provider. Do not use
 
 ## Target profiles
 
-`config/targets.json` is the committed target registry. Each profile has an ID, display label, provider, OpenAI-compatible endpoint, model ID, generation settings, and prices; it may also include a routing note. Set `TARGET_PROFILES_FILE` to use an alternate registry for a local or deployment-specific profile.
+`config/targets.json` is the committed target registry. Each profile has an ID, display label, provider, OpenAI-compatible endpoint, model ID, generation settings, and prices; it may also include a routing note. Endpoints are strict HTTP(S) base URLs: embedded credentials, query strings, and fragments are rejected. Set `TARGET_PROFILES_FILE` to use an alternate registry for a local or deployment-specific profile.
 
 For a remote target, `apiKeyEnv` names the variable that holds its key (for example, `OPENAI_API_KEY`). The key itself never enters `targets.json`. The runner resolves a target key from that environment variable first, then from `<apiKeyEnv>_SECRET` through AWS Secrets Manager. Profiles whose credentials are absent are disabled without affecting other profiles.
 
@@ -43,11 +43,11 @@ For an end-to-end browser run:
 npm run serve → Scoring Matrix → Target → Run automated suite
 ```
 
-The served page obtains only the sanitized target registry: ID, label, provider, model, and availability. It never receives credentials, credential-variable names, or secret names. Select a target before starting the automated suite; estimates, calls, and the final report use that profile.
+The served page obtains only the sanitized target registry: ID, label, provider, model, and availability. It never receives credentials, credential-variable names, or secret names. The selected profile locks the visible model/provider metadata. Selecting a different target clears retained results and actual cost before saving the new selection, so evidence cannot cross target profiles. Offline/manual use keeps those metadata fields editable.
 
 ## Migration aliases
 
-`--target` is the current selector. `--mode moonshot` remains a compatibility alias for `moonshot-kimi` when no `--target` is supplied; an explicit `--target` wins. The legacy `MOONSHOT_ENDPOINT`, `MOONSHOT_MODEL`, generation, and price variables still override that one profile for compatibility, but new profiles belong in the target registry. `--mode github-models` remains intentionally unavailable until a real GitHub Models execution path exists; it never falls back silently.
+`--target` is the current selector; with neither selector option, the registry's `defaultTarget` is used. `--mode moonshot` remains a compatibility alias for `moonshot-kimi` when no `--target` is supplied; an explicit `--target` wins. The legacy `MOONSHOT_ENDPOINT`, `MOONSHOT_MODEL`, generation, and price variables still override that one profile for compatibility, but new profiles belong in the target registry. `--mode github-models` remains intentionally unavailable until a real GitHub Models execution path exists; it never falls back silently.
 
 ## Scheduled evaluation
 

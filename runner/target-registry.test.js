@@ -53,6 +53,41 @@ test('rejects unknown fields and duplicate IDs', async () => {
   }), env: {}, secretsClient: null }), /duplicate target id "a"/i);
 });
 
+test('rejects endpoint credentials, query strings, and fragments', async (t) => {
+  const cases = [
+    ['username', 'https://user@models.example/v1', /must not include credentials/i],
+    ['password', 'https://user:secret@models.example/v1', /must not include credentials/i],
+    ['query', 'https://models.example/v1?tenant=salt', /must not include a query/i],
+    ['fragment', 'https://models.example/v1#production', /must not include a fragment/i],
+  ];
+  for (const [name, endpoint, message] of cases) {
+    await t.test(name, async () => {
+      await assert.rejects(() => loadTargetRegistry({ filePath: writeRegistry({
+        defaultTarget: 'a', targets: [profile({ id: 'a', endpoint })],
+      }), env: {}, secretsClient: null }), message);
+    });
+  }
+});
+
+test('rejects optional profile fields unless they are non-empty strings when present', async (t) => {
+  const cases = [
+    ['apiKeyEnv number', { apiKeyEnv: 42 }],
+    ['apiKeyEnv blank', { apiKeyEnv: '  ' }],
+    ['dataRoutingNote boolean', { dataRoutingNote: false }],
+    ['dataRoutingNote blank', { dataRoutingNote: '' }],
+    ['governanceProfile array', { governanceProfile: [] }],
+    ['governanceProfile blank', { governanceProfile: '\t' }],
+  ];
+  for (const [name, overrides] of cases) {
+    await t.test(name, async () => {
+      const field = Object.keys(overrides)[0];
+      await assert.rejects(() => loadTargetRegistry({ filePath: writeRegistry({
+        defaultTarget: 'a', targets: [profile({ id: 'a', ...overrides })],
+      }), env: {}, secretsClient: null }), new RegExp(`${field}.*non-empty string`, 'i'));
+    });
+  }
+});
+
 test('rejects an identical target and judge model', async () => {
   const registry = await loadTargetRegistry({ filePath: writeRegistry({
     defaultTarget: 'same', targets: [profile({ id: 'same', model: 'OpenAI/GPT-5' })],

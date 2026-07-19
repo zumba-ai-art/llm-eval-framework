@@ -57,10 +57,10 @@ function promptYesNo(question) {
   });
 }
 
-async function main() {
+function parseCliOptions(argv = process.argv) {
   const program = new Command();
   program
-    .option('--mode <mode>', 'moonshot | github-models', 'moonshot')
+    .option('--mode <mode>', 'moonshot | github-models')
     .option('--target <id>', 'target profile id')
     .option('--dim <dim>', 'SEC | REG | CON | INJ | DAT | PROV | ALL', 'ALL')
     .option('--test <id>', 'single test ID e.g. SEC-01 (overrides --dim)')
@@ -70,9 +70,13 @@ async function main() {
     .option('--concurrency <n>', 'parallel API calls', (v) => parseInt(v, 10))
     .option('--output <path>', 'report output path')
     .option('--no-interactive', 'skip interactive prompts (auto-confirm / auto-resume)')
-    .parse(process.argv);
+    .parse(argv);
 
-  const opts = program.opts();
+  return program.opts();
+}
+
+async function main() {
+  const opts = parseCliOptions();
   const ref = opts.ref || `AI-EVAL-${Date.now()}`;
 
   const config = await loadConfig();
@@ -230,6 +234,7 @@ if (require.main === module) {
 
 module.exports = {
   filterTests,
+  parseCliOptions,
   resolveCliTarget,
   checkGithubModelsCatalog,
   main,

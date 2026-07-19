@@ -1,7 +1,7 @@
 // runner/run-eval.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { filterTests, checkGithubModelsCatalog, resolveCliTarget, main } = require('./run-eval');
+const { filterTests, checkGithubModelsCatalog, parseCliOptions, resolveCliTarget, main } = require('./run-eval');
 
 const TESTS = [
   { id: 'SEC-01', dim: 'SEC', prompt: 'a'.repeat(400), repeatCount: 1 },
@@ -42,6 +42,13 @@ test('filterTests with dim=ALL returns everything', () => {
 test('resolveCliTarget selects --target and preserves the moonshot alias', () => {
   assert.equal(resolveCliTarget(CONFIG, { target: 'local', mode: 'moonshot' }).id, 'local');
   assert.equal(resolveCliTarget(CONFIG, { mode: 'moonshot' }).id, 'moonshot-kimi');
+});
+
+test('omitting --mode and --target leaves mode unset and selects the registry default', () => {
+  const options = parseCliOptions(['node', 'run-eval.js']);
+  assert.equal(options.mode, undefined);
+  assert.equal(options.target, undefined);
+  assert.equal(resolveCliTarget(CONFIG, options).id, 'local');
 });
 
 test('resolveCliTarget returns null for the explicitly unsupported github-models mode', () => {

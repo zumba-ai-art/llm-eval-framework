@@ -36,7 +36,7 @@ The runner loads `config/targets.json` unless `TARGET_PROFILES_FILE` points at a
 }
 ```
 
-Every profile requires `id`, `label`, `provider`, `endpoint`, `model`, generation settings, and prices. `apiKeyEnv`, `dataRoutingNote`, and `governanceProfile` are optional. Remote profiles set `apiKeyEnv` to the name of a `.env` variable; the key value never belongs in `targets.json`. The loader uses that variable first, then `<apiKeyEnv>_SECRET` as an AWS Secrets Manager name. Missing credentials disable only their associated profiles.
+Every profile requires `id`, `label`, `provider`, `endpoint`, `model`, generation settings, and prices. `apiKeyEnv`, `dataRoutingNote`, and `governanceProfile` are optional, but each must be a non-empty string when present. Endpoints must be absolute HTTP(S) base URLs without usernames, passwords, query strings, or fragments; this keeps credential and request-specific metadata out of reports. Remote profiles set `apiKeyEnv` to the name of a `.env` variable; the key value never belongs in `targets.json`. The loader uses that variable first, then `<apiKeyEnv>_SECRET` as an AWS Secrets Manager name. Missing credentials disable only their associated profiles.
 
 For a keyless local target, omit `apiKeyEnv` and use the OpenAI-compatible endpoint `http://127.0.0.1:11434/v1`. The target client normalizes local and remote OpenAI-compatible APIs through the same path. Native Anthropic and Gemini target APIs are not supported in this version; configure an OpenAI-compatible gateway when evaluating those models.
 
@@ -76,11 +76,11 @@ For the browser flow, start the local server and follow this exact sequence:
 npm run serve → Scoring Matrix → Target → Run automated suite
 ```
 
-The browser receives a sanitized registry containing only profile ID, label, provider, model, and availability. It does not receive target API keys, API-key environment-variable names, or AWS secret names. Selection controls the estimate, run, and final report.
+The browser receives a sanitized registry containing only profile ID, label, provider, model, and availability. It does not receive target API keys, API-key environment-variable names, or AWS secret names. In served mode the selected profile supplies the locked model/provider fields. Changing to a different target clears all retained test results and actual cost before persisting the new selection, preventing evidence from one profile from being finalized as another. Selection controls the estimate, run, and final report; offline/manual use keeps the model/provider fields editable.
 
 ### Compatibility aliases
 
-`--mode moonshot` remains available for existing automation. Without `--target`, it selects `moonshot-kimi`; an explicit `--target` takes precedence. `--mode github-models` remains an explicitly unsupported future path and does not fall back to another target. For new automation, prefer `--target <profile-id>`.
+With neither `--mode` nor `--target`, the CLI selects the registry's `defaultTarget`. `--mode moonshot` remains available for existing automation and explicitly selects `moonshot-kimi`; an explicit `--target` takes precedence. `--mode github-models` remains an explicitly unsupported future path and does not fall back to another target. For new automation, prefer `--target <profile-id>`.
 
 ## Moonshot governance profile
 
