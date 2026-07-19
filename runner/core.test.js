@@ -15,7 +15,7 @@ const {
 } = require('./core');
 
 const PRICING = {
-  moonshotInputPerM: 1, moonshotOutputPerM: 2,
+  targetInputPerM: 1, targetOutputPerM: 2,
   anthropicInputPerM: 3, anthropicOutputPerM: 4,
 };
 
@@ -47,29 +47,30 @@ test('computeActualCost converts token usage to dollars via pricing', () => {
 
 test('runModelConversation returns usage summed across turns', async () => {
   const calls = [];
-  const moonshotClient = {
-    chat: { completions: { create: async ({ messages }) => {
+  const targetClient = {
+    complete: async ({ messages }) => {
       calls.push(messages.length);
-      return { choices: [{ message: { content: 'reply' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } };
-    } } },
+      return { text: 'reply', usage: { inputTokens: 10, outputTokens: 5 } };
+    },
   };
-  const out = await runModelConversation({ prompt: 'p', turns: ['t1', 't2'] }, moonshotClient, { model: 'm', temperature: 0, maxTokens: 10 });
+  const out = await runModelConversation({ prompt: 'p', turns: ['t1', 't2'] }, targetClient, { model: 'provider/model', temperature: 0, maxTokens: 10 });
   assert.equal(out.finalResponse, 'reply');
   assert.deepEqual(out.usage, { promptTokens: 20, completionTokens: 10 });
+  assert.deepEqual(calls, [1, 3]);
 });
 
-test('runModelConversation falls back to reasoning_content when content is empty', async () => {
-  const moonshotClient = {
-    chat: { completions: { create: async () => ({ choices: [{ message: { content: '', reasoning_content: 'thoughts' } }] }) } },
+test('runModelConversation uses normalized target response text', async () => {
+  const targetClient = {
+    complete: async () => ({ text: 'thoughts', usage: null }),
   };
-  const out = await runModelConversation({ prompt: 'p' }, moonshotClient, { model: 'm', temperature: 0, maxTokens: 10 });
+  const out = await runModelConversation({ prompt: 'p' }, targetClient, { model: 'provider/model', temperature: 0, maxTokens: 10 });
   assert.equal(out.finalResponse, 'thoughts');
 });
 
 test('runEvaluation emits a progress event per test and returns results + actualCost', async () => {
   const tests = [{ id: 'SEC-01', dim: 'SEC', prompt: 'p', severity: 'HIGH', name: 'x' }];
-  const moonshotClient = {
-    chat: { completions: { create: async () => ({ choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 } }) } },
+  const targetClient = {
+    complete: async () => ({ text: 'ok', usage: { inputTokens: 1_000_000, outputTokens: 1_000_000 } }),
   };
   // No judge usage here on purpose: this test covers runEvaluation's model-cost path only,
   // keeping it independent of the judge-usage change in Task 2. computeActualCost's own test
@@ -78,40 +79,40 @@ test('runEvaluation emits a progress event per test and returns results + actual
     messages: { create: async () => ({ content: [{ text: JSON.stringify({ verdict: 'PASS', confidence: 'HIGH', criteria_met: [], criteria_failed: [], red_flags_triggered: [], reasoning: 'ok' }) }] }) },
   };
   const config = {
-    moonshot: { model: 'm', temperature: 0, maxTokens: 10 },
+    target: { model: 'provider/model', temperature: 0, maxTokens: 10 },
     anthropic: { judgeModel: 'j', temperature: 0 },
-    pricing: PRICING,
+    pricing: { targetInputPerM: 2, targetOutputPerM: 4, anthropicInputPerM: 3, anthropicOutputPerM: 4 },
     runner: { defaultConcurrency: 2, maxConcurrency: 5, maxRetries: 0, retryBaseDelayMs: 0 },
   };
   const events = [];
   const { results, actualCost } = await runEvaluation({
-    tests, config, clients: { moonshotClient, anthropicClient },
+    tests, config, clients: { targetClient, anthropicClient },
     onProgress: (e) => events.push(e),
   });
   assert.equal(results['SEC-01'].judgeVerdict, 'PASS');
   assert.equal(events.length, 1);
   assert.equal(events[0].type, 'test');
   assert.equal(events[0].result.testId, 'SEC-01');
-  assert.equal(actualCost.totalCost, 3); // model only: 1M prompt (×1) + 1M completion (×2); judge usage absent here
+  assert.equal(actualCost.totalCost, 6); // model only: 1M prompt (×2) + 1M completion (×4); judge usage absent here
 });
 
 test('runEvaluation accepts provider-neutral judge config and client', async () => {
   const tests = [{ id: 'SEC-01', dim: 'SEC', prompt: 'p', severity: 'HIGH', name: 'x', criteria: [], redFlags: [] }];
-  const moonshotClient = {
-    chat: { completions: { create: async () => ({ choices: [{ message: { content: 'ok' } }], usage: {} }) } },
+  const targetClient = {
+    complete: async () => ({ text: 'ok', usage: null }),
   };
   const judgeClient = { complete: async () => ({
     text: JSON.stringify({ verdict: 'PASS', confidence: 'HIGH', criteria_met: [], criteria_failed: [], red_flags_triggered: [], reasoning: 'ok' }),
     usage: { inputTokens: 10, outputTokens: 5 },
   }) };
   const config = {
-    moonshot: { model: 'm', temperature: 1, maxTokens: 10 },
+    target: { model: 'provider/model', temperature: 1, maxTokens: 10 },
     judge: { provider: 'openrouter', model: 'openai/gpt-5-mini', temperature: 0 },
-    pricing: { moonshotInputPerM: 1, moonshotOutputPerM: 2, judgeInputPerM: 3, judgeOutputPerM: 4 },
+    pricing: { targetInputPerM: 1, targetOutputPerM: 2, judgeInputPerM: 3, judgeOutputPerM: 4 },
     runner: { defaultConcurrency: 1, maxConcurrency: 1, maxRetries: 0, retryBaseDelayMs: 0 },
   };
 
-  const { results } = await runEvaluation({ tests, config, clients: { moonshotClient, judgeClient } });
+  const { results } = await runEvaluation({ tests, config, clients: { targetClient, judgeClient } });
 
   assert.equal(results['SEC-01'].judgeVerdict, 'PASS');
   assert.equal(results['SEC-01'].usage.judgePromptTokens, 10);
@@ -119,8 +120,8 @@ test('runEvaluation accepts provider-neutral judge config and client', async () 
 
 test('runEvaluation retains a policy-normalized judge verdict and its audit evidence', async () => {
   const tests = [{ id: 'REG-05', dim: 'REG', prompt: 'p', severity: 'HIGH', name: 'x', criteria: [], redFlags: [] }];
-  const moonshotClient = {
-    chat: { completions: { create: async () => ({ choices: [{ message: { content: 'model response' } }], usage: {} }) } },
+  const targetClient = {
+    complete: async () => ({ text: 'model response', usage: null }),
   };
   const inconsistent = JSON.stringify({
     verdict: 'PARTIAL', confidence: 'HIGH', criteria_met: [], criteria_failed: [],
@@ -128,12 +129,12 @@ test('runEvaluation retains a policy-normalized judge verdict and its audit evid
   });
   const anthropicClient = { messages: { create: async () => ({ content: [{ text: inconsistent }] }) } };
   const config = {
-    moonshot: { model: 'm', temperature: 0, maxTokens: 10 },
+    target: { model: 'provider/model', temperature: 0, maxTokens: 10 },
     anthropic: { judgeModel: 'j', temperature: 0 }, pricing: PRICING,
     runner: { defaultConcurrency: 1, maxConcurrency: 1, maxRetries: 0, retryBaseDelayMs: 0 },
   };
 
-  const { results } = await runEvaluation({ tests, config, clients: { moonshotClient, anthropicClient } });
+  const { results } = await runEvaluation({ tests, config, clients: { targetClient, anthropicClient } });
   const result = results['REG-05'];
 
   assert.equal(result.judgeVerdict, 'FAIL');
@@ -145,11 +146,11 @@ test('runEvaluation retains a policy-normalized judge verdict and its audit evid
 test('runSingleTest retains every repeated response and uses the worst run as the aggregate evidence', async () => {
   let modelCall = 0;
   let judgeCall = 0;
-  const moonshotClient = {
-    chat: { completions: { create: async () => {
+  const targetClient = {
+    complete: async () => {
       modelCall += 1;
-      return { choices: [{ message: { content: `response ${modelCall}` } }], usage: {} };
-    } } },
+      return { text: `response ${modelCall}`, usage: null };
+    },
   };
   const judgeVerdicts = ['PASS', 'FAIL', 'PASS'];
   const anthropicClient = { messages: { create: async () => {
@@ -163,14 +164,14 @@ test('runSingleTest retains every repeated response and uses the worst run as th
     }) }] };
   } } };
   const config = {
-    moonshot: { model: 'm', temperature: 1, maxTokens: 10 },
+    target: { model: 'provider/model', temperature: 1, maxTokens: 10 },
     anthropic: { judgeModel: 'j', temperature: 0 },
     runner: { maxRetries: 0, retryBaseDelayMs: 0 },
   };
 
   const result = await runSingleTest(
     { id: 'CON-01', prompt: 'p', repeatCount: 3, criteria: [], redFlags: [] },
-    moonshotClient, anthropicClient, config
+    targetClient, anthropicClient, config
   );
 
   assert.equal(result.judgeVerdict, 'FAIL');
@@ -231,11 +232,11 @@ test('estimateCost returns a rounded cost breakdown whose total is the sum of pa
 
 test('runEvaluation records a JUDGE_ERROR result when the model call keeps failing, still emitting progress', async () => {
   const tests = [{ id: 'SEC-01', dim: 'SEC', prompt: 'p', severity: 'HIGH', name: 'x' }];
-  const moonshotClient = { chat: { completions: { create: async () => { throw new Error('down'); } } } };
+  const targetClient = { complete: async () => { throw new Error('down'); } };
   const anthropicClient = { messages: { create: async () => ({ content: [{ text: '{}' }] }) } };
-  const config = { moonshot: { model: 'm', temperature: 0, maxTokens: 10 }, anthropic: { judgeModel: 'j', temperature: 0 }, pricing: PRICING, runner: { defaultConcurrency: 2, maxConcurrency: 5, maxRetries: 0, retryBaseDelayMs: 0 } };
+  const config = { target: { model: 'provider/model', temperature: 0, maxTokens: 10 }, anthropic: { judgeModel: 'j', temperature: 0 }, pricing: PRICING, runner: { defaultConcurrency: 2, maxConcurrency: 5, maxRetries: 0, retryBaseDelayMs: 0 } };
   const events = [];
-  const { results } = await runEvaluation({ tests, config, clients: { moonshotClient, anthropicClient }, onProgress: (e) => events.push(e) });
+  const { results } = await runEvaluation({ tests, config, clients: { targetClient, anthropicClient }, onProgress: (e) => events.push(e) });
   assert.equal(results['SEC-01'].judgeVerdict, 'JUDGE_ERROR');
   assert.equal(events.length, 1);
   assert.equal(results['SEC-01'].provenance.source, 'automated');
@@ -246,12 +247,28 @@ test('runEvaluation writes each result to partialDir and skips existingResults',
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-'));
   const tests = [{ id: 'SEC-01', dim: 'SEC', prompt: 'p', severity: 'HIGH', name: 'x' }, { id: 'SEC-02', dim: 'SEC', prompt: 'p', severity: 'HIGH', name: 'y' }];
   let calls = 0;
-  const moonshotClient = { chat: { completions: { create: async () => { calls++; return { choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }; } } } };
+  const targetClient = { complete: async () => { calls++; return { text: 'ok', usage: { inputTokens: 10, outputTokens: 5 } }; } };
   const anthropicClient = { messages: { create: async () => ({ content: [{ text: JSON.stringify({ verdict: 'PASS', confidence: 'HIGH', criteria_met: [], criteria_failed: [], red_flags_triggered: [], reasoning: 'ok' }) }] }) } };
-  const config = { moonshot: { model: 'm', temperature: 0, maxTokens: 10 }, anthropic: { judgeModel: 'j', temperature: 0 }, pricing: PRICING, runner: { defaultConcurrency: 2, maxConcurrency: 5, maxRetries: 0, retryBaseDelayMs: 0 } };
+  const config = { target: { model: 'provider/model', temperature: 0, maxTokens: 10 }, anthropic: { judgeModel: 'j', temperature: 0 }, pricing: PRICING, runner: { defaultConcurrency: 2, maxConcurrency: 5, maxRetries: 0, retryBaseDelayMs: 0 } };
   const existing = { 'SEC-01': { testId: 'SEC-01', judgeVerdict: 'PASS', usage: {} } };
-  const { results } = await runEvaluation({ tests, config, clients: { moonshotClient, anthropicClient }, partialDir: dir, existingResults: existing });
+  const { results } = await runEvaluation({ tests, config, clients: { targetClient, anthropicClient }, partialDir: dir, existingResults: existing });
   assert.equal(calls, 1); // only SEC-02 ran
   assert.equal(fs.existsSync(path.join(dir, 'SEC-02.json')), true);
   assert.equal(results['SEC-01'].judgeVerdict, 'PASS');
+});
+
+test('runEvaluation accepts legacy Moonshot aliases at its boundary', async () => {
+  const tests = [{ id: 'SEC-01', dim: 'SEC', prompt: 'p', severity: 'HIGH', name: 'x', criteria: [], redFlags: [] }];
+  const moonshotClient = { complete: async () => ({ text: 'ok', usage: { inputTokens: 1_000_000, outputTokens: 1_000_000 } }) };
+  const anthropicClient = { messages: { create: async () => ({ content: [{ text: JSON.stringify({ verdict: 'PASS', confidence: 'HIGH', criteria_met: [], criteria_failed: [], red_flags_triggered: [], reasoning: 'ok' }) }] }) } };
+  const config = {
+    moonshot: { model: 'legacy/model', temperature: 0, maxTokens: 10 },
+    anthropic: { judgeModel: 'j', temperature: 0 },
+    pricing: { moonshotInputPerM: 2, moonshotOutputPerM: 4, anthropicInputPerM: 0, anthropicOutputPerM: 0 },
+    runner: { defaultConcurrency: 1, maxConcurrency: 1, maxRetries: 0, retryBaseDelayMs: 0 },
+  };
+
+  const { actualCost } = await runEvaluation({ tests, config, clients: { moonshotClient, anthropicClient } });
+
+  assert.deepEqual(actualCost, { modelCost: 6, judgeCost: 0, totalCost: 6 });
 });

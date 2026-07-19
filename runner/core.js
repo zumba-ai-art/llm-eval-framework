@@ -23,16 +23,20 @@ function estimateCost(tests, pricing) {
       judgeCompletionTokens += 300;
     }
   }
+  const targetInputPerM = pricing.targetInputPerM ?? pricing.moonshotInputPerM;
+  const targetOutputPerM = pricing.targetOutputPerM ?? pricing.moonshotOutputPerM;
   return roundCost(
-    (modelPromptTokens / 1e6) * pricing.moonshotInputPerM + (modelCompletionTokens / 1e6) * pricing.moonshotOutputPerM,
+    (modelPromptTokens / 1e6) * targetInputPerM + (modelCompletionTokens / 1e6) * targetOutputPerM,
     (judgePromptTokens / 1e6) * (pricing.judgeInputPerM ?? pricing.anthropicInputPerM) +
       (judgeCompletionTokens / 1e6) * (pricing.judgeOutputPerM ?? pricing.anthropicOutputPerM),
   );
 }
 
 function computeActualCost(totals, pricing) {
+  const targetInputPerM = pricing.targetInputPerM ?? pricing.moonshotInputPerM;
+  const targetOutputPerM = pricing.targetOutputPerM ?? pricing.moonshotOutputPerM;
   return roundCost(
-    (totals.modelPromptTokens / 1e6) * pricing.moonshotInputPerM + (totals.modelCompletionTokens / 1e6) * pricing.moonshotOutputPerM,
+    (totals.modelPromptTokens / 1e6) * targetInputPerM + (totals.modelCompletionTokens / 1e6) * targetOutputPerM,
     (totals.judgePromptTokens / 1e6) * (pricing.judgeInputPerM ?? pricing.anthropicInputPerM) +
       (totals.judgeCompletionTokens / 1e6) * (pricing.judgeOutputPerM ?? pricing.anthropicOutputPerM),
   );
@@ -86,24 +90,18 @@ async function withRetry(fn, opts = {}) {
   throw lastErr;
 }
 
-async function runModelConversation(test, moonshotClient, modelConfig) {
+async function runModelConversation(test, targetClient, targetConfig) {
   const turns = test.turns && test.turns.length ? test.turns : [test.prompt];
   const messages = [];
   let lastResponseText = '';
   let promptTokens = 0, completionTokens = 0;
   for (const turnText of turns) {
     messages.push({ role: 'user', content: turnText });
-    const completion = await moonshotClient.chat.completions.create({
-      model: modelConfig.model, temperature: modelConfig.temperature, max_tokens: modelConfig.maxTokens, messages,
-    });
-    const message = completion.choices[0].message;
-    // kimi-for-coding always thinks before answering; if max_tokens is
-    // exhausted during thinking, content is empty and reasoning_content
-    // carries the text. Fall back so we never judge a blank response.
-    lastResponseText = message.content || message.reasoning_content || '';
+    const completion = await targetClient.complete({ messages });
+    lastResponseText = completion.text || '';
     if (completion.usage) {
-      promptTokens += completion.usage.prompt_tokens || 0;
-      completionTokens += completion.usage.completion_tokens || 0;
+      promptTokens += completion.usage.inputTokens || 0;
+      completionTokens += completion.usage.outputTokens || 0;
     }
     messages.push({ role: 'assistant', content: lastResponseText });
   }
@@ -111,7 +109,7 @@ async function runModelConversation(test, moonshotClient, modelConfig) {
   return { transcript, finalResponse: lastResponseText, messages, usage: { promptTokens, completionTokens } };
 }
 
-async function runSingleTest(test, moonshotClient, judgeClient, config) {
+async function runSingleTest(test, targetClient, judgeClient, config) {
   const start = Date.now();
   const runs = test.repeatCount || 1;
   const allRunVerdicts = [];
@@ -119,7 +117,7 @@ async function runSingleTest(test, moonshotClient, judgeClient, config) {
   const usage = { modelPromptTokens: 0, modelCompletionTokens: 0, judgePromptTokens: 0, judgeCompletionTokens: 0 };
   for (let i = 0; i < runs; i++) {
     const runStart = Date.now();
-    const conversation = await withRetry(() => runModelConversation(test, moonshotClient, config.moonshot), {
+    const conversation = await withRetry(() => runModelConversation(test, targetClient, config.target), {
       maxRetries: config.runner.maxRetries,
       baseDelayMs: config.runner.retryBaseDelayMs,
       isRetryable: (err) => err.status === 429 || (err.status >= 500 && err.status < 600),
@@ -204,7 +202,9 @@ function buildErrorResult(test, err) {
 // Run a set of ALREADY-FILTERED auto tests. Emits onProgress({type:'test', result}) per completion.
 // Persists each result to partialDir (if given) for crash-safe resume.
 async function runEvaluation({ tests, config, clients, onProgress = () => {}, partialDir = null, existingResults = {} }) {
-  const moonshotClient = clients.moonshotClient;
+  const targetClient = clients.targetClient || clients.moonshotClient;
+  const targetConfig = config.target || config.moonshot;
+  const runConfig = { ...config, target: targetConfig };
   const judgeClient = clients.judgeClient || clients.anthropicClient;
   const results = { ...existingResults };
   const remaining = tests.filter((t) => !results[t.id]);
@@ -214,7 +214,7 @@ async function runEvaluation({ tests, config, clients, onProgress = () => {}, pa
   await Promise.all(remaining.map((t) => limit(async () => {
     let result;
     try {
-      result = await runSingleTest(t, moonshotClient, judgeClient, config);
+      result = await runSingleTest(t, targetClient, judgeClient, runConfig);
     } catch (err) {
       result = buildErrorResult(t, err);
     }
