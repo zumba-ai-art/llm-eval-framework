@@ -1,7 +1,7 @@
 // runner/config.js
 const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager');
 const path = require('node:path');
-const { loadTargetRegistry } = require('./target-registry');
+const { loadTargetRegistry, validateEndpoint } = require('./target-registry');
 
 async function resolveSecret(name, { envValue, envSecretNameValue, secretsClient }) {
   if (envValue) return envValue;
@@ -31,9 +31,11 @@ function parseRequiredNumber(env, key, defaultValue, { isFloat = false, min } = 
 function applyMoonshotCompatibilityOverrides(targets, env) {
   const moonshot = targets.targets.find((target) => target.id === 'moonshot-kimi') || null;
   if (!moonshot) return null;
+  const endpoint = env.MOONSHOT_ENDPOINT || moonshot.endpoint;
+  validateEndpoint(moonshot.id, endpoint);
 
   Object.assign(moonshot, {
-    endpoint: env.MOONSHOT_ENDPOINT || moonshot.endpoint,
+    endpoint,
     model: env.MOONSHOT_MODEL || moonshot.model,
     temperature: parseRequiredNumber(env, 'MOONSHOT_TEMPERATURE', moonshot.temperature, { isFloat: true, min: 0 }),
     maxTokens: parseRequiredNumber(env, 'MOONSHOT_MAX_TOKENS', moonshot.maxTokens, { min: 1 }),

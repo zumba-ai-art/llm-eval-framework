@@ -203,6 +203,18 @@ test('loadConfig applies legacy Moonshot overrides to its resolved registry prof
   assert.equal(config.pricing.moonshotOutputPerM, 10);
 });
 
+test('loadConfig rejects a non-HTTP(S) Moonshot endpoint override', async () => {
+  await assert.rejects(
+    () => loadConfig({
+      MOONSHOT_API_KEY: 'sk-moonshot',
+      MOONSHOT_ENDPOINT: 'file:///not-an-api',
+      OPENROUTER_API_KEY: 'sk-or',
+      JUDGE_MODEL: 'judge/model',
+    }),
+    /endpoint must use HTTP or HTTPS/
+  );
+});
+
 test('loadConfig rejects an unsupported judge provider', async () => {
   await assert.rejects(
     () => loadConfig({ MOONSHOT_API_KEY: 'sk-m', JUDGE_PROVIDER: 'other', JUDGE_MODEL: 'model' }),

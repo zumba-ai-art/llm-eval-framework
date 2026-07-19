@@ -5,6 +5,13 @@ const ALLOWED = new Set(['id', 'label', 'provider', 'endpoint', 'model', 'apiKey
   'temperature', 'maxTokens', 'inputPricePerM', 'outputPricePerM',
   'dataRoutingNote', 'governanceProfile']);
 
+function validateEndpoint(id, value) {
+  const endpoint = new URL(value);
+  if (!['http:', 'https:'].includes(endpoint.protocol)) {
+    throw new Error(`Target "${id}" endpoint must use HTTP or HTTPS`);
+  }
+}
+
 function validateProfile(profile, seen) {
   if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
     throw new Error('Target profile must be an object');
@@ -17,8 +24,7 @@ function validateProfile(profile, seen) {
   }
   if (seen.has(profile.id)) throw new Error(`Duplicate target id "${profile.id}"`);
   seen.add(profile.id);
-  const endpoint = new URL(profile.endpoint);
-  if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error(`Target "${profile.id}" endpoint must use HTTP or HTTPS`);
+  validateEndpoint(profile.id, profile.endpoint);
   for (const key of ['temperature', 'inputPricePerM', 'outputPricePerM']) {
     if (!Number.isFinite(profile[key]) || profile[key] < 0) throw new Error(`Target "${profile.id}" has invalid ${key}`);
   }
@@ -75,4 +81,4 @@ function selectTarget(registry, id = registry.defaultTarget, judgeModel = null) 
   return target;
 }
 
-module.exports = { loadTargetRegistry, selectTarget, sanitizeRegistry };
+module.exports = { loadTargetRegistry, selectTarget, sanitizeRegistry, validateEndpoint };
