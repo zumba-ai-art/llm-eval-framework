@@ -9,6 +9,8 @@ const { estimateCost, partitionManualOnly, runEvaluation: realRunEvaluation } = 
 const { buildJsonReport, writeReportFiles } = require('./report');
 const { normalizeForReport } = require('./finalize');
 const { createJudgeClient } = require('./judge-client');
+const { selectTarget, sanitizeRegistry } = require('./target-registry');
+const { createTargetClient } = require('./target-client');
 
 function filterAuto(tests, dim) {
   const byDim = !dim || dim === 'ALL' ? tests : tests.filter((t) => t.dim === dim);
@@ -29,7 +31,35 @@ function readBody(req) {
   });
 }
 
-function createApp({ config, tests, clients, runEvaluation = realRunEvaluation, htmlPath, reportsDir }) {
+function createApp({
+  config, tests, clients, runEvaluation = realRunEvaluation, targetClientFactory = createTargetClient, htmlPath, reportsDir,
+}) {
+  function selectedTarget(urlOrId) {
+    const id = typeof urlOrId === 'string' ? urlOrId : urlOrId.searchParams.get('target');
+    return selectTarget(config.targets, id || config.targets.defaultTarget, config.judge.model);
+  }
+
+  function configForTarget(target) {
+    return {
+      ...config,
+      target,
+      pricing: {
+        ...config.pricing,
+        targetInputPerM: target.inputPricePerM,
+        targetOutputPerM: target.outputPricePerM,
+      },
+    };
+  }
+
+  function selectRequestTarget(res, urlOrId) {
+    try {
+      return selectedTarget(urlOrId);
+    } catch (err) {
+      sendJson(res, 400, { error: err.message });
+      return null;
+    }
+  }
+
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
@@ -42,33 +72,46 @@ function createApp({ config, tests, clients, runEvaluation = realRunEvaluation, 
         sendJson(res, 200, tests);
         return;
       }
+      if (req.method === 'GET' && url.pathname === '/api/targets') {
+        sendJson(res, 200, sanitizeRegistry(config.targets));
+        return;
+      }
       if (req.method === 'GET' && url.pathname === '/api/estimate') {
+        const target = selectRequestTarget(res, url);
+        if (!target) return;
         const auto = filterAuto(tests, url.searchParams.get('dim'));
-        sendJson(res, 200, estimateCost(auto, config.pricing));
+        sendJson(res, 200, { ...estimateCost(auto, configForTarget(target).pricing), targetId: target.id });
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/run') {
+        const target = selectRequestTarget(res, url);
+        if (!target) return;
         const dim = url.searchParams.get('dim');
         const ref = url.searchParams.get('ref') || `AI-EVAL-${Date.now()}`;
         const auto = filterAuto(tests, dim);
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-        const partialDir = path.join(reportsDir, `${ref}-partial`);
+        const partialDir = path.join(reportsDir, `${ref}-${target.id}-partial`);
         const { actualCost } = await runEvaluation({
-          tests: auto, config, clients, partialDir,
+          tests: auto,
+          config: configForTarget(target),
+          clients: { ...clients, targetClient: targetClientFactory(target) },
+          partialDir,
           onProgress: (e) => { res.write(`event: test\ndata: ${JSON.stringify(e.result)}\n\n`); },
         });
-        res.write(`event: done\ndata: ${JSON.stringify({ ref, actualCost })}\n\n`);
+        res.write(`event: done\ndata: ${JSON.stringify({ ref, targetId: target.id, actualCost })}\n\n`);
         res.end();
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/finalize') {
         const state = JSON.parse(await readBody(req));
+        const target = selectRequestTarget(res, state.targetId || config.targets.defaultTarget);
+        if (!target) return;
         const { results, meta } = normalizeForReport(state);
         const report = buildJsonReport({
           ref: meta.ref || `AI-EVAL-${Date.now()}`,
           lead: meta.lead || null,
-          mode: 'moonshot-direct',
-          modelConfig: config.moonshot,
+          mode: target.provider,
+          modelConfig: target,
           judgeConfig: config.judge,
           allTests: tests,
           results,
@@ -102,23 +145,23 @@ function createApp({ config, tests, clients, runEvaluation = realRunEvaluation, 
 
 async function start() {
   const { loadConfig } = require('./config');
-  const OpenAI = require('openai');
   const config = await loadConfig();
   const tests = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'test-suite', 'tests.json'), 'utf8'));
   const clients = {
-    moonshotClient: new OpenAI({ apiKey: config.moonshot.apiKey, baseURL: config.moonshot.endpoint }),
     judgeClient: createJudgeClient(config.judge),
   };
   const port = parseInt(process.env.EVAL_SERVER_PORT || '4100', 10);
   const server = createApp({
     config, tests, clients,
+    targetClientFactory: createTargetClient,
     htmlPath: path.join(__dirname, '..', 'tools', 'eval-tool.html'),
     reportsDir: path.join(__dirname, '..', 'reports'),
   });
   server.listen(port, () => {
     console.log(`Salt Bank eval frontend: http://localhost:${port}`);
     console.log(`Judge: ${config.judge.model} via ${config.judge.provider}`);
-    console.log('WARNING  DATA ROUTING: Prompts route to Moonshot AI (China), not Azure.');
+    const defaultTarget = config.targets.targets.find((target) => target.id === config.targets.defaultTarget);
+    console.log(`DATA ROUTING: ${defaultTarget.dataRoutingNote}`);
   });
 }
 

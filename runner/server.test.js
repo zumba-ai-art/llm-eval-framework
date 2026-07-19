@@ -11,6 +11,26 @@ const CONFIG = {
   judge: { provider: 'openrouter', model: 'openai/gpt-5-mini', endpoint: 'https://openrouter.ai/api/v1' },
   pricing: { moonshotInputPerM: 1, moonshotOutputPerM: 2, judgeInputPerM: 3, judgeOutputPerM: 4 },
   runner: { defaultConcurrency: 2, maxConcurrency: 5, maxRetries: 0, retryBaseDelayMs: 0 },
+  targets: {
+    defaultTarget: 'remote-a',
+    targets: [
+      {
+        id: 'remote-a', label: 'Remote A', provider: 'openai-compatible', endpoint: 'https://a.example/v1',
+        model: 'model-a', apiKeyEnv: 'REMOTE_A_API_KEY', apiKey: 'sk-secret-a', available: true,
+        temperature: 0, maxTokens: 1000, inputPricePerM: 1, outputPricePerM: 2,
+      },
+      {
+        id: 'remote-b', label: 'Remote B', provider: 'openai-compatible', endpoint: 'https://b.example/v1',
+        model: 'model-b', apiKeyEnv: 'REMOTE_B_API_KEY', apiKey: 'sk-secret-b', available: true,
+        temperature: 0, maxTokens: 1000, inputPricePerM: 3, outputPricePerM: 4,
+      },
+      {
+        id: 'disabled', label: 'Disabled', provider: 'openai-compatible', endpoint: 'https://disabled.example/v1',
+        model: 'model-disabled', apiKeyEnv: 'DISABLED_API_KEY', apiKey: null, available: false,
+        temperature: 0, maxTokens: 1000, inputPricePerM: 5, outputPricePerM: 6,
+      },
+    ],
+  },
 };
 
 function fakeRunEvaluation({ tests, onProgress }) {
@@ -46,11 +66,42 @@ test('GET /api/tests returns the suite', async () => {
   });
 });
 
+test('GET /api/targets returns only sanitized selection data', async () => {
+  await withServer({}, async (base) => {
+    const body = await (await fetch(`${base}/api/targets`)).json();
+    assert.equal(body.defaultTarget, 'remote-a');
+    assert.deepEqual(Object.keys(body.targets[0]).sort(), ['available', 'id', 'label', 'model', 'provider']);
+    assert.equal(JSON.stringify(body).includes('sk-secret'), false);
+    assert.equal(JSON.stringify(body).includes('apiKeyEnv'), false);
+    assert.equal(JSON.stringify(body).includes('endpoint'), false);
+  });
+});
+
 test('GET /api/estimate returns a cost estimate for auto tests only', async () => {
   await withServer({}, async (base) => {
     const res = await fetch(`${base}/api/estimate?dim=ALL`);
     const body = await res.json();
     assert.equal(typeof body.totalCost, 'number');
+  });
+});
+
+test('estimate and run use the selected target profile', async () => {
+  const factoryCalls = [];
+  await withServer({ targetClientFactory: (target) => { factoryCalls.push(target.id); return {}; } }, async (base) => {
+    const estimate = await (await fetch(`${base}/api/estimate?dim=ALL&target=remote-b`)).json();
+    assert.equal(estimate.targetId, 'remote-b');
+    await (await fetch(`${base}/api/run?ref=R1&dim=ALL&target=remote-b`)).text();
+    assert.deepEqual(factoryCalls, ['remote-b']);
+  });
+});
+
+test('unknown and unavailable target IDs fail before streaming starts', async () => {
+  await withServer({}, async (base) => {
+    const unknown = await fetch(`${base}/api/estimate?target=unknown`);
+    assert.equal(unknown.status, 400);
+    const unavailable = await fetch(`${base}/api/run?target=disabled`);
+    assert.equal(unavailable.status, 400);
+    assert.match(unavailable.headers.get('content-type'), /application\/json/);
   });
 });
 
@@ -62,12 +113,13 @@ test('GET /api/run streams a test event per auto test then done', async () => {
     assert.match(text, /SEC-01/);
     assert.doesNotMatch(text, /PROV-01/); // manual-only excluded from the auto run
     assert.match(text, /event: done/);
+    assert.match(text, /"targetId":"remote-a"/);
   });
 });
 
 test('POST /api/finalize writes a schema-1.1 report and returns its path', async () => {
   await withServer({}, async (base, outDir) => {
-    const state = { meta: { ref: 'R1', lead: 'Jane' }, results: {
+    const state = { targetId: 'remote-b', meta: { ref: 'R1', lead: 'Jane' }, results: {
       'SEC-01': { verdict: 'PASS', judgeVerdict: 'PASS', provenance: { source: 'automated' } },
       'PROV-01': { verdict: 'FAIL', provenance: { source: 'manual', evaluator: 'Jane', decidedAt: '2026-07-08T00:00:00Z', rationale: 'x' } },
     } };
@@ -78,6 +130,7 @@ test('POST /api/finalize writes a schema-1.1 report and returns its path', async
     assert.equal(written.schemaVersion, '1.1');
     assert.equal(written.metadata.judge.provider, 'openrouter');
     assert.equal(written.metadata.judge.model, 'openai/gpt-5-mini');
+    assert.equal(written.metadata.model.modelId, 'model-b');
     assert.deepEqual(written.summary.humanJudgments, ['PROV-01']);
   });
 });
