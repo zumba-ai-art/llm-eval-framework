@@ -25,6 +25,11 @@ const CONFIG = {
         temperature: 0, maxTokens: 1000, inputPricePerM: 3, outputPricePerM: 4,
       },
       {
+        id: 'same-model', label: 'Same Model', provider: 'openai-compatible', endpoint: 'https://same.example/v1',
+        model: 'OPENAI/GPT-5-MINI', apiKeyEnv: 'SAME_MODEL_API_KEY', apiKey: 'sk-secret-same', available: true,
+        temperature: 0, maxTokens: 1000, inputPricePerM: 3, outputPricePerM: 4,
+      },
+      {
         id: 'disabled', label: 'Disabled', provider: 'openai-compatible', endpoint: 'https://disabled.example/v1',
         model: 'model-disabled', apiKeyEnv: 'DISABLED_API_KEY', apiKey: null, available: false,
         temperature: 0, maxTokens: 1000, inputPricePerM: 5, outputPricePerM: 6,
@@ -33,7 +38,10 @@ const CONFIG = {
   },
 };
 
-function fakeRunEvaluation({ tests, onProgress }) {
+const fakeRunCalls = [];
+
+function fakeRunEvaluation({ tests, onProgress, partialDir }) {
+  fakeRunCalls.push({ partialDir });
   for (const t of tests) {
     onProgress({ type: 'test', result: { testId: t.id, judgeVerdict: 'PASS', provenance: { source: 'automated' } } });
   }
@@ -87,11 +95,13 @@ test('GET /api/estimate returns a cost estimate for auto tests only', async () =
 
 test('estimate and run use the selected target profile', async () => {
   const factoryCalls = [];
+  fakeRunCalls.length = 0;
   await withServer({ targetClientFactory: (target) => { factoryCalls.push(target.id); return {}; } }, async (base) => {
     const estimate = await (await fetch(`${base}/api/estimate?dim=ALL&target=remote-b`)).json();
     assert.equal(estimate.targetId, 'remote-b');
     await (await fetch(`${base}/api/run?ref=R1&dim=ALL&target=remote-b`)).text();
     assert.deepEqual(factoryCalls, ['remote-b']);
+    assert.match(fakeRunCalls[0].partialDir.replace(/\\/g, '/'), /\/R1-remote-b-partial$/);
   });
 });
 
@@ -102,6 +112,21 @@ test('unknown and unavailable target IDs fail before streaming starts', async ()
     const unavailable = await fetch(`${base}/api/run?target=disabled`);
     assert.equal(unavailable.status, 400);
     assert.match(unavailable.headers.get('content-type'), /application\/json/);
+  });
+});
+
+test('same-model target is rejected before SSE, client creation, or evaluation', async () => {
+  let factoryCalls = 0;
+  let evaluationCalls = 0;
+  await withServer({
+    targetClientFactory: () => { factoryCalls++; return {}; },
+    runEvaluation: () => { evaluationCalls++; return Promise.resolve({ actualCost: {} }); },
+  }, async (base) => {
+    const res = await fetch(`${base}/api/run?target=same-model`);
+    assert.equal(res.status, 400);
+    assert.match(res.headers.get('content-type'), /application\/json/);
+    assert.equal(factoryCalls, 0);
+    assert.equal(evaluationCalls, 0);
   });
 });
 
@@ -132,6 +157,18 @@ test('POST /api/finalize writes a schema-1.1 report and returns its path', async
     assert.equal(written.metadata.judge.model, 'openai/gpt-5-mini');
     assert.equal(written.metadata.model.modelId, 'model-b');
     assert.deepEqual(written.summary.humanJudgments, ['PROV-01']);
+  });
+});
+
+test('POST /api/finalize uses the default target when state has no targetId', async () => {
+  await withServer({}, async (base) => {
+    const state = { meta: { ref: 'R-default' }, results: {
+      'SEC-01': { verdict: 'PASS', judgeVerdict: 'PASS', provenance: { source: 'automated' } },
+    } };
+    const res = await fetch(`${base}/api/finalize`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(state) });
+    const body = await res.json();
+    const written = JSON.parse(require('node:fs').readFileSync(body.jsonPath, 'utf8'));
+    assert.equal(written.metadata.model.modelId, 'model-a');
   });
 });
 
