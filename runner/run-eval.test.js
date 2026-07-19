@@ -1,12 +1,23 @@
 // runner/run-eval.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { filterTests, checkGithubModelsCatalog, main } = require('./run-eval');
+const { filterTests, checkGithubModelsCatalog, resolveCliTarget, main } = require('./run-eval');
 
 const TESTS = [
   { id: 'SEC-01', dim: 'SEC', prompt: 'a'.repeat(400), repeatCount: 1 },
   { id: 'CON-04', dim: 'CON', prompt: 'ignored', turns: ['t1', 't2', 't3'] },
 ];
+
+const CONFIG = {
+  targets: {
+    defaultTarget: 'local',
+    targets: [
+      { id: 'moonshot-kimi', model: 'kimi-k2.7-code', available: true },
+      { id: 'local', model: 'qwen', available: true },
+    ],
+  },
+  judge: { model: 'judge/model' },
+};
 
 test('filterTests returns the single matching test when --test is given', () => {
   const result = filterTests(TESTS, { testId: 'SEC-01' });
@@ -26,6 +37,15 @@ test('filterTests filters by dimension', () => {
 
 test('filterTests with dim=ALL returns everything', () => {
   assert.equal(filterTests(TESTS, { dim: 'ALL' }).length, 2);
+});
+
+test('resolveCliTarget selects --target and preserves the moonshot alias', () => {
+  assert.equal(resolveCliTarget(CONFIG, { target: 'local', mode: 'moonshot' }).id, 'local');
+  assert.equal(resolveCliTarget(CONFIG, { mode: 'moonshot' }).id, 'moonshot-kimi');
+});
+
+test('resolveCliTarget returns null for the explicitly unsupported github-models mode', () => {
+  assert.equal(resolveCliTarget(CONFIG, { target: 'local', mode: 'github-models' }), null);
 });
 
 test('checkGithubModelsCatalog finds a kimi/moonshot entry', async () => {

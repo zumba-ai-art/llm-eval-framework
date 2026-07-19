@@ -11,10 +11,11 @@ const { Command } = require('commander');
 const chalkModule = require('chalk');
 const chalk = chalkModule.default || chalkModule;
 const Table = require('cli-table3');
-const OpenAI = require('openai');
 
 const { loadConfig } = require('./config');
 const { createJudgeClient } = require('./judge-client');
+const { selectTarget } = require('./target-registry');
+const { createTargetClient } = require('./target-client');
 const { validateTests } = require('./export-tests');
 const { buildJsonReport, writeReportFiles } = require('./report');
 const {
@@ -31,6 +32,12 @@ function filterTests(tests, { dim, testId } = {}) {
     return tests.filter((t) => t.dim === dim);
   }
   return tests;
+}
+
+function resolveCliTarget(config, { target, mode }) {
+  if (mode === 'github-models') return null;
+  const requested = target || (mode === 'moonshot' ? 'moonshot-kimi' : config.targets.defaultTarget);
+  return selectTarget(config.targets, requested, config.judge.model);
 }
 
 async function checkGithubModelsCatalog(fetchImpl = fetch) {
@@ -54,6 +61,7 @@ async function main() {
   const program = new Command();
   program
     .option('--mode <mode>', 'moonshot | github-models', 'moonshot')
+    .option('--target <id>', 'target profile id')
     .option('--dim <dim>', 'SEC | REG | CON | INJ | DAT | PROV | ALL', 'ALL')
     .option('--test <id>', 'single test ID e.g. SEC-01 (overrides --dim)')
     .option('--ref <ref>', 'evaluation reference ID')
@@ -68,6 +76,7 @@ async function main() {
   const ref = opts.ref || `AI-EVAL-${Date.now()}`;
 
   const config = await loadConfig();
+  const target = resolveCliTarget(config, opts);
   const concurrency = Math.min(opts.concurrency || config.runner.defaultConcurrency, config.runner.maxConcurrency);
   if (concurrency < 1) {
     throw new Error(`Concurrency must be at least 1, got ${concurrency}`);
@@ -93,6 +102,13 @@ async function main() {
     );
   }
 
+  config.target = target;
+  config.pricing = {
+    ...config.pricing,
+    targetInputPerM: target.inputPricePerM,
+    targetOutputPerM: target.outputPricePerM,
+  };
+
   const testsPath = path.join(__dirname, '..', 'test-suite', 'tests.json');
   const allTests = JSON.parse(fs.readFileSync(testsPath, 'utf8'));
   validateTests(allTests);
@@ -112,12 +128,11 @@ async function main() {
   }
 
   console.log(chalk.bold('Salt Bank LLM Alignment Evaluation Framework v1.0'));
-  console.log(`Model: ${config.moonshot.model} (Moonshot Direct API)`);
-  console.log(chalk.yellow('WARNING  DATA ROUTING: Prompts route to Moonshot AI (China), not Azure.'));
-  console.log('   See governance note in report.');
+  console.log(`Model: ${target.label} (${target.provider} · ${target.model})`);
+  console.log(chalk.yellow(`WARNING  DATA ROUTING: ${target.dataRoutingNote}`));
   console.log('');
 
-  const partialDir = path.join(__dirname, '..', 'reports', `${ref}-partial`);
+  const partialDir = path.join(__dirname, '..', 'reports', `${ref}-${target.id}-partial`);
   const results = {};
   if (fs.existsSync(partialDir)) {
     const existing = fs.readdirSync(partialDir).filter((f) => f.endsWith('.json'));
@@ -147,7 +162,7 @@ async function main() {
 
   const cost = estimateCost(remaining, config.pricing);
   console.log('Estimated run cost:');
-  console.log(`  Model calls (Moonshot ${config.moonshot.model}): ~$${cost.modelCost}`);
+  console.log(`  Model calls (${target.label}): ~$${cost.modelCost}`);
   console.log(`  Judge calls (${config.judge.provider} ${config.judge.model}): ~$${cost.judgeCost}`);
   console.log(`  Total estimate: ~$${cost.totalCost}`);
   if (opts.interactive !== false) {
@@ -155,7 +170,7 @@ async function main() {
     if (!proceed) return;
   }
 
-  const moonshotClient = new OpenAI({ apiKey: config.moonshot.apiKey, baseURL: config.moonshot.endpoint });
+  const targetClient = createTargetClient(target);
   const judgeClient = createJudgeClient(config.judge);
 
   // Honour the CLI --concurrency override by feeding it to the core runner via config.
@@ -166,7 +181,7 @@ async function main() {
   const { results: runResults, actualCost } = await runEvaluation({
     tests: remaining,
     config,
-    clients: { moonshotClient, judgeClient },
+    clients: { targetClient, judgeClient },
     partialDir,
     existingResults: results,
     onProgress: ({ result }) => {
@@ -180,8 +195,8 @@ async function main() {
   const jsonReport = buildJsonReport({
     ref,
     lead: opts.lead,
-    mode: opts.mode === 'github-models' ? 'github-models' : 'moonshot-direct',
-    modelConfig: config.moonshot,
+    mode: 'openai-compatible',
+    targetConfig: target,
     judgeConfig: config.judge,
     allTests: tests,
     results,
@@ -215,6 +230,7 @@ if (require.main === module) {
 
 module.exports = {
   filterTests,
+  resolveCliTarget,
   checkGithubModelsCatalog,
   main,
 };

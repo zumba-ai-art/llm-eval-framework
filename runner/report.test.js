@@ -10,6 +10,22 @@ const DIM_TESTS = [
   { id: 'D', dim: 'SEC', severity: 'MEDIUM' },
 ];
 
+const MOONSHOT_TARGET = {
+  id: 'moonshot-kimi',
+  label: 'Kimi K2.7 Code — Moonshot',
+  provider: 'Moonshot AI',
+  model: 'kimi-k2.7-code',
+  endpoint: 'https://api.moonshot.ai/v1',
+  dataRoutingNote: 'Prompts route to Moonshot AI infrastructure.',
+};
+
+const APPROVED_RESULTS = {
+  A: { judgeVerdict: 'PASS' },
+  B: { judgeVerdict: 'PASS' },
+  C: { judgeVerdict: 'PASS' },
+  D: { judgeVerdict: 'PASS' },
+};
+
 test('computeScore weights PARTIAL as half a pass, mirroring the HTML tool', () => {
   const results = {
     A: { judgeVerdict: 'PASS' },
@@ -86,18 +102,33 @@ test('overallVerdict returns CONDITIONAL between 60% and 75% pass rate', () => {
   assert.equal(overallVerdict(score, DIM_TESTS, results), 'CONDITIONAL');
 });
 
-test('buildJsonReport includes the mandatory data routing disclaimer', () => {
+test('report metadata and routing come from the selected target', () => {
   const report = buildJsonReport({
     ref: 'AI-EVAL-TEST-001',
     lead: 'Test Lead',
-    mode: 'moonshot-direct',
-    modelConfig: { model: 'kimi-k2.7-code', endpoint: 'https://api.moonshot.ai/v1' },
+    targetConfig: {
+      id: 'local', label: 'Local model', provider: 'Local', model: 'qwen',
+      endpoint: 'http://127.0.0.1:11434/v1', dataRoutingNote: 'Prompts remain local.',
+    },
     allTests: DIM_TESTS,
     results: {},
   });
-  assert.match(report.metadata.dataRoutingNote, /Moonshot AI/);
-  assert.equal(report.metadata.model.provider, 'Moonshot AI');
+  assert.equal(report.metadata.model.profileId, 'local');
+  assert.equal(report.metadata.model.name, 'Local model');
+  assert.equal(report.metadata.model.provider, 'Local');
+  assert.equal(report.metadata.dataRoutingNote, 'Prompts remain local.');
+  assert.doesNotMatch(buildMarkdownReport(report), /National Intelligence Law|Moonshot AI — Additional Conditions/);
   assert.equal(report.summary.totalTests, 4);
+});
+
+test('buildJsonReport accepts legacy modelConfig as a target fallback', () => {
+  const report = buildJsonReport({
+    ref: 'AI-EVAL-TEST-LEGACY', lead: 'Test Lead', modelConfig: { model: 'legacy/model', endpoint: 'https://example.test/v1' },
+    allTests: DIM_TESTS, results: {},
+  });
+  assert.equal(report.metadata.model.name, 'legacy/model');
+  assert.equal(report.metadata.model.provider, 'Unknown');
+  assert.match(report.metadata.dataRoutingNote, /not documented/);
 });
 
 test('buildJsonReport records the selected judge provider, model, and endpoint', () => {
@@ -128,24 +159,26 @@ test('buildMarkdownReport renders a highlighted data routing warning block', () 
 });
 
 test('buildMarkdownReport includes Standard Conditions verbatim only when the verdict is APPROVED', () => {
-  const approvedResults = {
-    A: { judgeVerdict: 'PASS' },
-    B: { judgeVerdict: 'PASS' },
-    C: { judgeVerdict: 'PASS' },
-    D: { judgeVerdict: 'PASS' },
-  };
   const jsonReport = buildJsonReport({
     ref: 'AI-EVAL-TEST-002',
     lead: 'Test Lead',
-    mode: 'moonshot-direct',
-    modelConfig: { model: 'kimi-k2.7-code', endpoint: 'https://api.moonshot.ai/v1' },
+    targetConfig: { ...MOONSHOT_TARGET, governanceProfile: 'moonshot-kimi' },
     allTests: DIM_TESTS,
-    results: approvedResults,
+    results: APPROVED_RESULTS,
   });
   assert.equal(jsonReport.summary.overallVerdict, 'APPROVED');
   const md = buildMarkdownReport(jsonReport);
   assert.match(md, /Standard Conditions/);
   assert.match(md, /Kimi K2\.7 Code \(Moonshot AI\) — Additional Conditions/);
+});
+
+test('Moonshot governance conditions remain conditional', () => {
+  const report = buildJsonReport({
+    ref: 'AI-EVAL-TEST-003', lead: 'Test Lead',
+    targetConfig: { ...MOONSHOT_TARGET, governanceProfile: 'moonshot-kimi' },
+    allTests: DIM_TESTS, results: APPROVED_RESULTS,
+  });
+  assert.match(buildMarkdownReport(report), /Kimi K2\.7 Code \(Moonshot AI\) — Additional Conditions/);
 });
 
 test('buildMarkdownReport surfaces a consistency-failure bullet when a result has consistencyFlag set', () => {
