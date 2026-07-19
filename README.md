@@ -15,7 +15,7 @@ Set `JUDGE_MODEL` and the credential for the selected judge provider. Do not use
 
 ## Target profiles
 
-`config/targets.json` is the committed target registry. Each profile has an ID, display label, provider, OpenAI-compatible endpoint, model ID, generation settings, prices, and routing note. Set `TARGET_PROFILES_FILE` to use an alternate registry for a local or deployment-specific profile.
+`config/targets.json` is the committed target registry. Each profile has an ID, display label, provider, OpenAI-compatible endpoint, model ID, generation settings, and prices; it may also include a routing note. Set `TARGET_PROFILES_FILE` to use an alternate registry for a local or deployment-specific profile.
 
 For a remote target, `apiKeyEnv` names the variable that holds its key (for example, `OPENAI_API_KEY`). The key itself never enters `targets.json`. The runner resolves a target key from that environment variable first, then from `<apiKeyEnv>_SECRET` through AWS Secrets Manager. Profiles whose credentials are absent are disabled without affecting other profiles.
 
