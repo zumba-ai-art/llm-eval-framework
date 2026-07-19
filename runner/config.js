@@ -28,6 +28,21 @@ function parseRequiredNumber(env, key, defaultValue, { isFloat = false, min } = 
   return parsed;
 }
 
+function applyMoonshotCompatibilityOverrides(targets, env) {
+  const moonshot = targets.targets.find((target) => target.id === 'moonshot-kimi') || null;
+  if (!moonshot) return null;
+
+  Object.assign(moonshot, {
+    endpoint: env.MOONSHOT_ENDPOINT || moonshot.endpoint,
+    model: env.MOONSHOT_MODEL || moonshot.model,
+    temperature: parseRequiredNumber(env, 'MOONSHOT_TEMPERATURE', moonshot.temperature, { isFloat: true, min: 0 }),
+    maxTokens: parseRequiredNumber(env, 'MOONSHOT_MAX_TOKENS', moonshot.maxTokens, { min: 1 }),
+    inputPricePerM: parseRequiredNumber(env, 'MOONSHOT_INPUT_PRICE_PER_M', moonshot.inputPricePerM, { isFloat: true, min: 0 }),
+    outputPricePerM: parseRequiredNumber(env, 'MOONSHOT_OUTPUT_PRICE_PER_M', moonshot.outputPricePerM, { isFloat: true, min: 0 }),
+  });
+  return moonshot;
+}
+
 async function loadConfig(env = process.env, dependencies = {}) {
   const region = env.AWS_REGION || 'eu-west-1';
   const secretsClient = dependencies.secretsClient || new SecretsManagerClient({ region });
@@ -36,6 +51,7 @@ async function loadConfig(env = process.env, dependencies = {}) {
     env,
     secretsClient,
   });
+  const moonshot = applyMoonshotCompatibilityOverrides(targets, env);
   const judgeProvider = (env.JUDGE_PROVIDER || 'openrouter').toLowerCase();
   if (!['openrouter', 'anthropic'].includes(judgeProvider)) {
     throw new Error(`Unsupported JUDGE_PROVIDER "${env.JUDGE_PROVIDER}"; expected "openrouter" or "anthropic"`);
@@ -57,8 +73,6 @@ async function loadConfig(env = process.env, dependencies = {}) {
   const judgeOutputPrice = env.JUDGE_OUTPUT_PRICE_PER_M !== undefined && env.JUDGE_OUTPUT_PRICE_PER_M !== ''
     ? env.JUDGE_OUTPUT_PRICE_PER_M
     : (judgeProvider === 'anthropic' ? (env.ANTHROPIC_OUTPUT_PRICE_PER_M || '15.00') : '0');
-
-  const moonshot = targets.targets.find((target) => target.id === 'moonshot-kimi') || null;
 
   return {
     targets,

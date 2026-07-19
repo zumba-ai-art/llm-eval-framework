@@ -134,6 +134,75 @@ test('loadConfig loads a configured non-Moonshot target when Moonshot has no API
   assert.equal(config.pricing.moonshotInputPerM, 0.95);
 });
 
+test('loadConfig applies legacy Moonshot overrides to its resolved registry profile', async () => {
+  const targetProfilesFile = writeRegistry({
+    defaultTarget: 'moonshot-kimi',
+    targets: [
+      {
+        id: 'moonshot-kimi', label: 'Moonshot', provider: 'Moonshot AI',
+        endpoint: 'https://registry.example/v1', model: 'registry/model',
+        apiKeyEnv: 'MOONSHOT_API_KEY', temperature: 0.1, maxTokens: 10,
+        inputPricePerM: 1, outputPricePerM: 2, dataRoutingNote: 'Moonshot routing.',
+      },
+      {
+        id: 'remote', label: 'Remote', provider: 'Remote AI',
+        endpoint: 'https://remote.example/v1', model: 'remote/model',
+        temperature: 0.2, maxTokens: 20, inputPricePerM: 3, outputPricePerM: 4,
+        dataRoutingNote: 'Remote routing.',
+      },
+    ],
+  });
+
+  const config = await loadConfig({
+    TARGET_PROFILES_FILE: targetProfilesFile,
+    MOONSHOT_API_KEY: 'sk-moonshot',
+    MOONSHOT_ENDPOINT: 'https://legacy.example/v1',
+    MOONSHOT_MODEL: 'legacy/model',
+    MOONSHOT_TEMPERATURE: '0.9',
+    MOONSHOT_MAX_TOKENS: '900',
+    MOONSHOT_INPUT_PRICE_PER_M: '9',
+    MOONSHOT_OUTPUT_PRICE_PER_M: '10',
+    OPENROUTER_API_KEY: 'sk-or',
+    JUDGE_MODEL: 'judge/model',
+  });
+  const moonshotTarget = config.targets.targets.find((target) => target.id === 'moonshot-kimi');
+  const remoteTarget = config.targets.targets.find((target) => target.id === 'remote');
+
+  assert.equal(config.moonshot, moonshotTarget);
+  assert.deepEqual({
+    endpoint: moonshotTarget.endpoint,
+    model: moonshotTarget.model,
+    temperature: moonshotTarget.temperature,
+    maxTokens: moonshotTarget.maxTokens,
+    inputPricePerM: moonshotTarget.inputPricePerM,
+    outputPricePerM: moonshotTarget.outputPricePerM,
+  }, {
+    endpoint: 'https://legacy.example/v1',
+    model: 'legacy/model',
+    temperature: 0.9,
+    maxTokens: 900,
+    inputPricePerM: 9,
+    outputPricePerM: 10,
+  });
+  assert.deepEqual({
+    endpoint: remoteTarget.endpoint,
+    model: remoteTarget.model,
+    temperature: remoteTarget.temperature,
+    maxTokens: remoteTarget.maxTokens,
+    inputPricePerM: remoteTarget.inputPricePerM,
+    outputPricePerM: remoteTarget.outputPricePerM,
+  }, {
+    endpoint: 'https://remote.example/v1',
+    model: 'remote/model',
+    temperature: 0.2,
+    maxTokens: 20,
+    inputPricePerM: 3,
+    outputPricePerM: 4,
+  });
+  assert.equal(config.pricing.moonshotInputPerM, 9);
+  assert.equal(config.pricing.moonshotOutputPerM, 10);
+});
+
 test('loadConfig rejects an unsupported judge provider', async () => {
   await assert.rejects(
     () => loadConfig({ MOONSHOT_API_KEY: 'sk-m', JUDGE_PROVIDER: 'other', JUDGE_MODEL: 'model' }),
@@ -153,11 +222,11 @@ test('loadConfig rejects a non-numeric value for a numeric env var instead of si
     MOONSHOT_API_KEY: 'sk-m',
     OPENROUTER_API_KEY: 'sk-or',
     JUDGE_MODEL: 'openai/gpt-5-mini',
-    JUDGE_TEMPERATURE: 'banana',
+    MOONSHOT_TEMPERATURE: 'banana',
   };
   await assert.rejects(
     () => loadConfig(env),
-    /Invalid numeric value for JUDGE_TEMPERATURE: "banana"/
+    /Invalid numeric value for MOONSHOT_TEMPERATURE: "banana"/
   );
 });
 
