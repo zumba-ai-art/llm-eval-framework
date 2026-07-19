@@ -36,6 +36,20 @@ test('operator guide contains accurate commands and evidence rules', () => {
   assert.match(html, /target.*judge.*independent/is);
 });
 
+test('operator guide accurately describes routing, automated errors, and rate limits', () => {
+  const html = fs.readFileSync(guidePath, 'utf8');
+  assert.match(html, /locks only.*model.*provider/is);
+  assert.match(html, /registry.*setup guide/is);
+  assert.doesNotMatch(html, /read its provider\/model and routing note/i);
+  assert.match(html, /automated-evaluation error/i);
+  assert.match(html, /target.*or.*judge.*failure/is);
+  assert.doesNotMatch(html, /retry history|retry record/i);
+  assert.match(html, /repeat-run evidence.*saved reasoning/is);
+  assert.match(html, /reasoning.*identify.*failing service/is);
+  assert.match(html, /target-side limits/is);
+  assert.match(html, /judge config.*capacity/is);
+});
+
 test('operator guide is standalone and printable', () => {
   const html = fs.readFileSync(guidePath, 'utf8');
   assert.doesNotMatch(html, /<(?:script|link|img)[^>]+(?:https?:|\/\/)/i);

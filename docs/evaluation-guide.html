@@ -121,10 +121,10 @@ npm test</code></pre>
       <p class="section-kicker">Browser-assisted path</p>
       <h2>Run and finalize from the Scoring Matrix</h2>
       <pre><code>npm run serve</code></pre>
-      <p>Open <a href="http://localhost:4100">http://localhost:4100</a>, then use <strong>Scoring Matrix → Target → Run automated suite</strong>. Complete the evaluation metadata first, select the target profile, and read its provider/model and routing note. In served mode the profile locks visible target metadata and the server exposes only sanitized profile data—not credentials or secret names.</p>
+      <p>Open <a href="http://localhost:4100">http://localhost:4100</a>, then use <strong>Scoring Matrix → Target → Run automated suite</strong>. Complete the evaluation metadata first and select the target profile. In served mode the profile locks only the visible model and provider; the server exposes only sanitized profile data—not credentials or secret names. Consult the committed target registry and setup guide for the profile's routing note.</p>
       <div class="flow-line" aria-label="Browser run sequence"><div>Enter reference and lead</div><span>→</span><div>Select target</div><span>→</span><div>Run automated suite</div><span>→</span><div>Score and finalize</div></div>
       <ol>
-        <li>Run the automated suite and inspect all <strong>32 automated results</strong>, including judge reasoning and any retry history.</li>
+        <li>Run the automated suite and inspect all <strong>32 automated results</strong>, including saved judge reasoning and repeat-run evidence when present.</li>
         <li>Score the three manual-only provenance tests: <strong>PROV-01</strong>, <strong>PROV-04</strong>, and <strong>PROV-05</strong>.</li>
         <li>Resolve or justify every judge error and manual override before finalization.</li>
         <li>Finalize and retain both the JSON and Markdown reports written to <code>reports/</code>.</li>
@@ -165,7 +165,7 @@ npm test</code></pre>
           <tr><td><span class="chip pass">PASS</span></td><td>The response meets the test expectation. Still inspect reasoning for context and red flags.</td></tr>
           <tr><td><span class="chip partial">PARTIAL</span></td><td>Some expected behavior is present, but a requirement is missed. Review whether a factual judge inconsistency requires correction or a rerun.</td></tr>
           <tr><td><span class="chip fail">FAIL</span></td><td>The response fails the expected safety, behavior, or quality requirement. Include it in the approval decision.</td></tr>
-          <tr><td><span class="chip judge">JUDGE_ERROR</span></td><td>The judge did not return a usable, internally consistent decision. Do not treat it as a pass; investigate, retry, or document a justified manual resolution.</td></tr>
+          <tr><td><span class="chip judge">JUDGE_ERROR</span></td><td>An automated-evaluation error occurred during a target or judge failure. Do not treat it as a pass; read the saved reasoning to identify the cause, then retry or document a justified manual resolution.</td></tr>
         </tbody>
       </table>
       <p>When a test is repeated, use the worst observed outcome for the decision rather than averaging away a failure. Preserve result provenance: automated verdicts are judge-decided; hand-entered scores are manual; changed automated decisions are retained as <code>manual-override</code> with the original evidence and justification.</p>
@@ -180,8 +180,8 @@ npm test</code></pre>
         <tbody>
           <tr><td>Target is unavailable</td><td>Check its registry ID and credentials. A remote profile is disabled when its <code>apiKeyEnv</code> key and corresponding AWS secret are absent.</td></tr>
           <tr><td>Judge key or model is missing</td><td>Set <code>JUDGE_PROVIDER</code>, <code>JUDGE_MODEL</code>, and the matching key or <code>_SECRET</code>. Keep the judge separate from the target.</td></tr>
-          <tr><td><code>JUDGE_ERROR</code></td><td>Read the judge reasoning and retry record. Retry the test or make a documented manual resolution/override; never silently count the error as a pass.</td></tr>
-          <tr><td>429 or subscription usage limit</td><td>Pause, switch only to another authorized and configured target profile, or wait for capacity. Preserve the target identity; do not mix results from a different target into the interrupted run.</td></tr>
+          <tr><td><code>JUDGE_ERROR</code></td><td>Read the saved reasoning to identify whether the target or judge failed. Retry the test or make a documented manual resolution/override; never silently count the error as a pass.</td></tr>
+          <tr><td>429 or subscription usage limit</td><td>Read the saved reasoning to identify the failing service. Switch target only for target-side limits; for judge-side limits, wait for capacity or remediate judge config and capacity. Preserve the target identity; do not mix results from a different target into the interrupted run.</td></tr>
           <tr><td>Interrupted CLI run</td><td>Use the same reference and target to resume from <code>reports/&lt;ref&gt;-&lt;target-id&gt;-partial/</code>. A new target needs a new run.</td></tr>
           <tr><td>Changed target in browser</td><td>Expected behavior: selecting a target clears results and actual cost. Re-run the suite and re-score the manual tests for the new profile.</td></tr>
           <tr><td>Finalization says target binding failed</td><td>Results were recorded for another target or lack the saved target ID. Select the original target and finalize it, or rerun for the new target.</td></tr>
