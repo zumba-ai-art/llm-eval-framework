@@ -26,6 +26,7 @@
     .step, .path-card { padding:18px; position:relative; }
     .step:not(:last-child)::after { content:"→"; color:var(--blue); font-size:1.5rem; font-weight:800; position:absolute; right:-21px; top:calc(50% - 18px); z-index:1; }
     .stage { display:inline-grid; place-items:center; width:30px; height:30px; margin-bottom:9px; border-radius:50%; background:var(--navy); color:white; font-weight:800; }
+    .step-title { margin:.25rem 0 .3rem; color:var(--navy); font-size:1.08rem; font-weight:700; line-height:1.18; }
     .step p,.path-card p { margin:.25rem 0 0; color:var(--muted); font-size:.94rem; }
     .path-card { border-top:5px solid var(--blue); }
     .path-card:nth-child(2) { border-top-color:#477c34; }
@@ -55,7 +56,22 @@
     footer { padding:22px 0 48px; color:var(--muted); font-size:.9rem; }
     @media (max-width:800px) { .process,.path-grid { grid-template-columns:1fr 1fr; } .step:nth-child(2)::after { display:none; } .two-col { grid-template-columns:1fr; } }
     @media (max-width:520px) { header { padding-top:34px; } header,main,footer,nav { width:min(100% - 24px,1120px); } .process,.path-grid { grid-template-columns:1fr; } .step::after { display:none; } .flow-line { flex-direction:column; } .flow-line span { transform:rotate(90deg); align-self:center; } }
-    @media print { nav,.screen-only { display:none; } body { background:#fff; font-size:11pt; } header { padding:0 0 12px; } header,main,footer { width:100%; } section,.step,.path-card { break-inside:avoid; box-shadow:none; } a { color:inherit; text-decoration:none; } .process,.path-grid { grid-template-columns:repeat(4,1fr); } .step::after { display:none; } }
+    @media print {
+      nav,.screen-only { display:none; }
+      body { background:#fff; color:#000; font-size:11pt; }
+      h1,h2,h3,a,footer,.eyebrow,.lede,.section-kicker,.step-title,.step p,.path-card p,.chip,.flow-line div { color:#000; }
+      header { padding:0 0 12px; }
+      header,main,footer { width:100%; }
+      section,.step,.path-card,.callout,pre,code,th,.flow-line div { background:#fff; border-color:#000; }
+      section,.step,.path-card { break-inside:avoid; box-shadow:none; }
+      .callout,.callout.danger,.callout.ok { border-left-color:#000; }
+      .stage { background:#000; color:#fff; }
+      pre { color:#000; border:1px solid #000; }
+      a { text-decoration:none; }
+      .process,.path-grid { grid-template-columns:repeat(4,1fr); }
+      .step::after,.flow-line span { color:#000; }
+      .step::after { display:none; }
+    }
   </style>
 </head>
 <body>
@@ -72,10 +88,10 @@
 
   <main>
     <div class="process" aria-label="Evaluation lifecycle: Prepare, Run, Score, Retain">
-      <article class="step"><span class="stage">1</span><h3>Prepare</h3><p>Confirm authority, target, independent judge, and routing.</p></article>
-      <article class="step"><span class="stage">2</span><h3>Run</h3><p>Choose browser-assisted, command line, scheduled, or offline/manual.</p></article>
-      <article class="step"><span class="stage">3</span><h3>Score</h3><p>Review all judge evidence and complete the three manual PROV tests.</p></article>
-      <article class="step"><span class="stage">4</span><h3>Retain</h3><p>Keep JSON and Markdown reports with the approval record.</p></article>
+      <article class="step"><span class="stage">1</span><p class="step-title">Prepare</p><p>Confirm authority, target, independent judge, and routing.</p></article>
+      <article class="step"><span class="stage">2</span><p class="step-title">Run</p><p>Choose browser-assisted, command line, scheduled, or offline/manual.</p></article>
+      <article class="step"><span class="stage">3</span><p class="step-title">Score</p><p>Review all judge evidence and complete the three manual PROV tests.</p></article>
+      <article class="step"><span class="stage">4</span><p class="step-title">Retain</p><p>Keep JSON and Markdown reports with the approval record.</p></article>
     </div>
 
     <section id="before-you-begin">

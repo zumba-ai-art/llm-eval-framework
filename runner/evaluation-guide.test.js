@@ -55,9 +55,16 @@ test('operator guide is standalone and printable', () => {
   assert.doesNotMatch(html, /<(?:script|link|img)[^>]+(?:https?:|\/\/)/i);
   assert.doesNotMatch(html, /@import/i);
   assert.match(html, /@media\s+print/i);
+  assert.match(html, /@media\s+print[\s\S]*?body\s*\{\s*background:#fff;\s*color:#000;/i);
+  assert.match(html, /@media\s+print[\s\S]*?pre\s*\{\s*color:#000;\s*border:1px solid #000;/i);
   assert.match(html, /<main\b/i);
   assert.match(html, /<nav\b/i);
   assert.match(html, /<table\b/i);
+  const headingLevels = [...html.matchAll(/<h([1-6])\b/gi)].map((match) => Number(match[1]));
+  assert.equal(headingLevels.filter((level) => level === 1).length, 1, 'guide must contain one h1');
+  assert.ok(headingLevels.every((level, index) => index === 0 || level <= headingLevels[index - 1] + 1),
+    'guide headings must not skip levels');
+  assert.doesNotMatch(html, /<a\b[^>]*>\s*<\/a>/i, 'guide links need readable text');
 });
 
 test('README links to the HTML operator guide', () => {
