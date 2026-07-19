@@ -41,7 +41,7 @@ jobs:
           REF="${{ github.event.inputs.ref || format('AI-EVAL-{0}-AUTO', github.run_number) }}"
           DIM="${{ github.event.inputs.dim || 'ALL' }}"
           node runner/run-eval.js \
-            --mode moonshot \
+            --target moonshot-kimi \
             --dim "$DIM" \
             --ref "$REF" \
             --lead "Automated (GitHub Actions)" \
