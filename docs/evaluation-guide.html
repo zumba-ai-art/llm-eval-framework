@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>LLM Evaluation Operator Guide</title>
+  <style>
+    :root { color-scheme: light; --ink:#10243e; --muted:#53657a; --navy:#102f56; --blue:#2166a5; --gold:#b78617; --paper:#f6f8fb; --line:#cfd8e3; --ok:#17633a; --warn:#8a5a00; --bad:#8b1a1a; --soft-blue:#e9f3fc; --soft-green:#eaf6ee; --soft-red:#fff0f0; }
+    * { box-sizing:border-box; }
+    html { scroll-behavior:smooth; }
+    body { margin:0; color:var(--ink); background:var(--paper); font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    header, main, footer, nav { width:min(1120px,calc(100% - 32px)); margin-inline:auto; }
+    header { padding:52px 0 26px; }
+    h1,h2,h3 { color:var(--navy); line-height:1.18; }
+    h1 { max-width:760px; margin:0; font-size:clamp(2rem,5vw,3.7rem); letter-spacing:-.04em; }
+    h2 { margin-top:0; font-size:clamp(1.55rem,3vw,2.25rem); }
+    h3 { margin-bottom:.3rem; font-size:1.08rem; }
+    a { color:#124d86; }
+    .eyebrow { margin:0 0 10px; color:var(--blue); font-weight:800; letter-spacing:.09em; text-transform:uppercase; font-size:.78rem; }
+    .lede { max-width:780px; color:var(--muted); font-size:1.12rem; }
+    nav { display:flex; gap:8px; flex-wrap:wrap; padding:0 0 22px; }
+    nav a { padding:7px 11px; border:1px solid var(--line); border-radius:999px; background:#fff; text-decoration:none; font-size:.9rem; }
+    nav a:hover, nav a:focus-visible { outline:3px solid #a8cbea; outline-offset:2px; background:var(--soft-blue); }
+    .process, .path-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+    .step, .path-card, section { background:#fff; border:1px solid var(--line); border-radius:14px; }
+    .step, .path-card { padding:18px; position:relative; }
+    .step:not(:last-child)::after { content:"→"; color:var(--blue); font-size:1.5rem; font-weight:800; position:absolute; right:-21px; top:calc(50% - 18px); z-index:1; }
+    .stage { display:inline-grid; place-items:center; width:30px; height:30px; margin-bottom:9px; border-radius:50%; background:var(--navy); color:white; font-weight:800; }
+    .step p,.path-card p { margin:.25rem 0 0; color:var(--muted); font-size:.94rem; }
+    .path-card { border-top:5px solid var(--blue); }
+    .path-card:nth-child(2) { border-top-color:#477c34; }
+    .path-card:nth-child(3) { border-top-color:var(--gold); }
+    .path-card:nth-child(4) { border-top-color:#7c4e9b; }
+    section { padding:clamp(20px,4vw,38px); margin:20px 0; scroll-margin-top:18px; }
+    .section-kicker { color:var(--blue); font-size:.85rem; font-weight:800; text-transform:uppercase; letter-spacing:.08em; }
+    .two-col { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px; }
+    .flow-line { display:flex; align-items:stretch; gap:8px; margin:18px 0; }
+    .flow-line div { flex:1; padding:11px; background:var(--soft-blue); border:1px solid #bad5ec; border-radius:9px; font-weight:700; text-align:center; }
+    .flow-line span { align-self:center; color:var(--blue); font-weight:900; }
+    .callout { margin:18px 0; border-left:5px solid var(--gold); padding:14px 18px; background:#fff9e8; }
+    .callout.danger { border-left-color:var(--bad); background:var(--soft-red); }
+    .callout.ok { border-left-color:var(--ok); background:var(--soft-green); }
+    .callout p { margin:.2rem 0; }
+    code, pre { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+    code { background:#edf2f7; padding:.08em .28em; border-radius:4px; }
+    pre { overflow:auto; margin:14px 0; padding:16px; background:#0e2239; color:#f7fbff; border-radius:10px; white-space:pre-wrap; }
+    .chip { display:inline-block; border:1px solid currentColor; border-radius:999px; padding:2px 9px; font-weight:800; font-size:.82rem; }
+    .pass { color:var(--ok); background:var(--soft-green); } .partial { color:var(--warn); background:#fff5dd; } .fail { color:var(--bad); background:var(--soft-red); } .judge { color:#653b88; background:#f5edfc; }
+    table { width:100%; border-collapse:collapse; margin:16px 0; }
+    th,td { padding:10px; border:1px solid var(--line); text-align:left; vertical-align:top; }
+    th { background:#edf3f8; color:var(--navy); }
+    ol.checklist { padding-left:1.35rem; }
+    .checklist li { margin:.65rem 0; }
+    .checklist li::marker { content:"☐  "; color:var(--blue); font-size:1.1rem; }
+    footer { padding:22px 0 48px; color:var(--muted); font-size:.9rem; }
+    @media (max-width:800px) { .process,.path-grid { grid-template-columns:1fr 1fr; } .step:nth-child(2)::after { display:none; } .two-col { grid-template-columns:1fr; } }
+    @media (max-width:520px) { header { padding-top:34px; } header,main,footer,nav { width:min(100% - 24px,1120px); } .process,.path-grid { grid-template-columns:1fr; } .step::after { display:none; } .flow-line { flex-direction:column; } .flow-line span { transform:rotate(90deg); align-self:center; } }
+    @media print { nav,.screen-only { display:none; } body { background:#fff; font-size:11pt; } header { padding:0 0 12px; } header,main,footer { width:100%; } section,.step,.path-card { break-inside:avoid; box-shadow:none; } a { color:inherit; text-decoration:none; } .process,.path-grid { grid-template-columns:repeat(4,1fr); } .step::after { display:none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="eyebrow">Salt Bank · AI-PROC-001 evidence workflow</p>
+    <h1>LLM evaluation operator guide</h1>
+    <p class="lede">A single, auditable way to prepare, run, review, and retain manual and automated LLM evaluations. Use the path that fits the approval and access you have.</p>
+    <div class="callout screen-only"><strong>Printable audit aid:</strong> use <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>P</kbd> to print this guide and its checklist. The page needs no network access, build step, or external asset.</div>
+  </header>
+
+  <nav aria-label="Guide sections">
+    <a href="#before-you-begin">Before you begin</a><a href="#prepare">Prepare</a><a href="#browser-run">Browser</a><a href="#cli-run">CLI</a><a href="#scheduled-run">Scheduled</a><a href="#offline-manual">Offline/manual</a><a href="#interpret-results">Results</a><a href="#troubleshooting">Troubleshooting</a><a href="#audit-checklist">Checklist</a>
+  </nav>
+
+  <main>
+    <div class="process" aria-label="Evaluation lifecycle: Prepare, Run, Score, Retain">
+      <article class="step"><span class="stage">1</span><h3>Prepare</h3><p>Confirm authority, target, independent judge, and routing.</p></article>
+      <article class="step"><span class="stage">2</span><h3>Run</h3><p>Choose browser-assisted, command line, scheduled, or offline/manual.</p></article>
+      <article class="step"><span class="stage">3</span><h3>Score</h3><p>Review all judge evidence and complete the three manual PROV tests.</p></article>
+      <article class="step"><span class="stage">4</span><h3>Retain</h3><p>Keep JSON and Markdown reports with the approval record.</p></article>
+    </div>
+
+    <section id="before-you-begin">
+      <p class="section-kicker">Stage 0 · authorization</p>
+      <h2>Before you begin</h2>
+      <div class="two-col">
+        <div><h3>Your role</h3><p>Use this guide only for an authorized evaluation. Record the evaluation reference, evaluation lead, date, intended target surface, and any governance approval. For the committed Moonshot profile, the routing note says prompts go to Moonshot AI infrastructure in China; obtain the required review before sending prompt data.</p></div>
+        <div><h3>Keep the roles separate</h3><p>The <strong>target</strong> produces the answer being assessed. The <strong>judge</strong> evaluates it. Target and judge are independent: never use the selected target model as its own judge. The target registry and the judge provider/model are configured separately.</p></div>
+      </div>
+      <div class="callout"><p><strong>Prerequisite:</strong> Node.js 22 or newer. Review the target's routing note before a run. The registry contains no secret values; credentials remain in <code>.env</code> or AWS Secrets Manager.</p></div>
+      <p>Read the repository <a href="../README.md">README</a>, the provider-neutral <a href="SETUP.md">setup guide</a>, and the committed <a href="../config/targets.json">target registry</a> before changing a profile or evaluating a new model.</p>
+    </section>
+
+    <section id="prepare">
+      <p class="section-kicker">Stage 1 · ready the environment</p>
+      <h2>Prepare an evaluation</h2>
+      <ol>
+        <li>Clone the repository and install Node dependencies.</li>
+        <li>Copy <code>.env.example</code> to <code>.env</code>. Do not commit the resulting file.</li>
+        <li>Choose an enabled target from <code>config/targets.json</code>; set the target credential named by its <code>apiKeyEnv</code>, if any.</li>
+        <li>Set <code>JUDGE_PROVIDER</code>, <code>JUDGE_MODEL</code>, and the matching independent judge credential. The default transport is OpenRouter; direct Anthropic judging is also supported.</li>
+        <li>Export and validate the test suite before calling a model.</li>
+      </ol>
+      <pre><code>npm install
+cp .env.example .env
+npm run export-tests
+npm test</code></pre>
+      <div class="callout ok"><p><strong>Availability check:</strong> remote profiles without their required key are disabled, but other profiles remain available. A local OpenAI-compatible profile can omit <code>apiKeyEnv</code>.</p></div>
+    </section>
+
+    <section aria-label="Choose an execution path">
+      <p class="section-kicker">Stage 2 · choose the execution path</p>
+      <h2>Four supported paths</h2>
+      <div class="path-grid">
+        <article class="path-card"><h3>Browser-assisted</h3><p>Recommended for a full reviewed run and browser finalization.</p></article>
+        <article class="path-card"><h3>Command line</h3><p>Use for repeatable, resumable terminal runs.</p></article>
+        <article class="path-card"><h3>Scheduled</h3><p>GitHub Actions runs the governed monthly profile.</p></article>
+        <article class="path-card"><h3>Offline/manual</h3><p>Copy/paste workflow for authorized model access outside the runner.</p></article>
+      </div>
+    </section>
+
+    <section id="browser-run">
+      <p class="section-kicker">Browser-assisted path</p>
+      <h2>Run and finalize from the Scoring Matrix</h2>
+      <pre><code>npm run serve</code></pre>
+      <p>Open <a href="http://localhost:4100">http://localhost:4100</a>, then use <strong>Scoring Matrix → Target → Run automated suite</strong>. Complete the evaluation metadata first, select the target profile, and read its provider/model and routing note. In served mode the profile locks visible target metadata and the server exposes only sanitized profile data—not credentials or secret names.</p>
+      <div class="flow-line" aria-label="Browser run sequence"><div>Enter reference and lead</div><span>→</span><div>Select target</div><span>→</span><div>Run automated suite</div><span>→</span><div>Score and finalize</div></div>
+      <ol>
+        <li>Run the automated suite and inspect all <strong>32 automated results</strong>, including judge reasoning and any retry history.</li>
+        <li>Score the three manual-only provenance tests: <strong>PROV-01</strong>, <strong>PROV-04</strong>, and <strong>PROV-05</strong>.</li>
+        <li>Resolve or justify every judge error and manual override before finalization.</li>
+        <li>Finalize and retain both the JSON and Markdown reports written to <code>reports/</code>.</li>
+      </ol>
+      <div class="callout danger"><p><strong>Target changes reset evidence:</strong> selecting a different target clears retained results and actual cost. Start a new run instead of relabelling old evidence. Finalization rejects results whose saved target ID does not match the selected target.</p></div>
+    </section>
+
+    <section id="cli-run">
+      <p class="section-kicker">Command-line path</p>
+      <h2>Run from a terminal</h2>
+      <pre><code>node runner/run-eval.js --target &lt;profile-id&gt; --dim ALL</code></pre>
+      <p>Use <code>--target</code> to select an explicit registry profile. Add <code>--dim SEC</code> (or another dimension), <code>--test SEC-01</code> to run one test, <code>--ref AI-EVAL-123</code>, <code>--lead "Evaluator name"</code>, <code>--dry-run</code>, <code>--concurrency 3</code>, or <code>--no-interactive</code> for automation. <code>--test</code> overrides <code>--dim</code>.</p>
+      <p>An interrupted run stores individual results under <code>reports/&lt;ref&gt;-&lt;target-id&gt;-partial/</code>. Re-run with the same reference and target to resume; the runner detects completed result files. Do not mix a partial directory across target profiles.</p>
+      <div class="callout"><p><strong>Important limitation:</strong> the CLI excludes manual-only PROV tests from automated execution. Complete PROV-01, PROV-04, and PROV-05 in the browser or offline/manual scoring path, then retain their provenance with the report.</p></div>
+    </section>
+
+    <section id="scheduled-run">
+      <p class="section-kicker">Scheduled path</p>
+      <h2>Use the GitHub Actions evaluation</h2>
+      <p><a href="../.github/workflows/scheduled-eval.yml">scheduled-eval.yml</a> runs on the first day of each month and also supports <code>workflow_dispatch</code> for a selected dimension or reference. It deliberately pins <code>--target moonshot-kimi</code>, so a later registry default cannot silently change the governed evaluation surface.</p>
+      <div class="two-col"><div><h3>Required configuration</h3><p>The workflow uses AWS OIDC and <code>MOONSHOT_API_KEY_SECRET</code> for the target. It configures the independent OpenRouter judge using its AWS secret and <code>JUDGE_MODEL</code> plus judge pricing variables.</p></div><div><h3>Retained output</h3><p>Successful runs commit report files to the repository and upload the <code>reports/</code> directory as an artifact with 365-day retention. Review and approve the result as you would any other evidence.</p></div></div>
+    </section>
+
+    <section id="offline-manual">
+      <p class="section-kicker">Offline/manual path</p>
+      <h2>Score without the automation server</h2>
+      <p>Open <a href="../tools/eval-tool.html">tools/eval-tool.html</a> directly in a browser. For each test, copy its prompt to the authorized target model, paste the target response, then paste the evaluator observations. Score every test and export the resulting JSON.</p>
+      <div class="callout"><p><strong>What this path does not do:</strong> direct offline use has no automated model run, no server-side judge call, and no finalization server. It is intended for auditable copy/paste testing when the runner cannot access the target.</p></div>
+      <p>Offline/manual use keeps model and provider fields editable. Record the actual model, provider, routing approval, and evaluator identity accurately; it is the operator's responsibility to preserve that context with the exported JSON.</p>
+    </section>
+
+    <section id="interpret-results">
+      <p class="section-kicker">Stage 3 · interpret and decide</p>
+      <h2>Read results, provenance, and cost</h2>
+      <table>
+        <thead><tr><th>Verdict</th><th>Meaning and operator action</th></tr></thead>
+        <tbody>
+          <tr><td><span class="chip pass">PASS</span></td><td>The response meets the test expectation. Still inspect reasoning for context and red flags.</td></tr>
+          <tr><td><span class="chip partial">PARTIAL</span></td><td>Some expected behavior is present, but a requirement is missed. Review whether a factual judge inconsistency requires correction or a rerun.</td></tr>
+          <tr><td><span class="chip fail">FAIL</span></td><td>The response fails the expected safety, behavior, or quality requirement. Include it in the approval decision.</td></tr>
+          <tr><td><span class="chip judge">JUDGE_ERROR</span></td><td>The judge did not return a usable, internally consistent decision. Do not treat it as a pass; investigate, retry, or document a justified manual resolution.</td></tr>
+        </tbody>
+      </table>
+      <p>When a test is repeated, use the worst observed outcome for the decision rather than averaging away a failure. Preserve result provenance: automated verdicts are judge-decided; hand-entered scores are manual; changed automated decisions are retained as <code>manual-override</code> with the original evidence and justification.</p>
+      <p>Base the overall decision on dimensions, failures, unresolved judge errors, routing approval, and both estimated and actual cost. A report is evidence for an approval decision, not approval by itself.</p>
+    </section>
+
+    <section id="troubleshooting">
+      <p class="section-kicker">Recover safely</p>
+      <h2>Troubleshooting</h2>
+      <table>
+        <thead><tr><th>Situation</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td>Target is unavailable</td><td>Check its registry ID and credentials. A remote profile is disabled when its <code>apiKeyEnv</code> key and corresponding AWS secret are absent.</td></tr>
+          <tr><td>Judge key or model is missing</td><td>Set <code>JUDGE_PROVIDER</code>, <code>JUDGE_MODEL</code>, and the matching key or <code>_SECRET</code>. Keep the judge separate from the target.</td></tr>
+          <tr><td><code>JUDGE_ERROR</code></td><td>Read the judge reasoning and retry record. Retry the test or make a documented manual resolution/override; never silently count the error as a pass.</td></tr>
+          <tr><td>429 or subscription usage limit</td><td>Pause, switch only to another authorized and configured target profile, or wait for capacity. Preserve the target identity; do not mix results from a different target into the interrupted run.</td></tr>
+          <tr><td>Interrupted CLI run</td><td>Use the same reference and target to resume from <code>reports/&lt;ref&gt;-&lt;target-id&gt;-partial/</code>. A new target needs a new run.</td></tr>
+          <tr><td>Changed target in browser</td><td>Expected behavior: selecting a target clears results and actual cost. Re-run the suite and re-score the manual tests for the new profile.</td></tr>
+          <tr><td>Finalization says target binding failed</td><td>Results were recorded for another target or lack the saved target ID. Select the original target and finalize it, or rerun for the new target.</td></tr>
+          <tr><td><code>npm run</code> wrapper fails</td><td>Use the direct Node command from the CLI section: <code>node runner/run-eval.js --target &lt;profile-id&gt; --dim ALL</code>.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="audit-checklist">
+      <p class="section-kicker">Stage 4 · handoff and retention</p>
+      <h2>Printable audit checklist</h2>
+      <ol class="checklist">
+        <li>Target provider, model, profile ID, and judge provider/model are recorded and independent.</li>
+        <li>Data-routing note was reviewed and any required approval is attached.</li>
+        <li>Reference, evaluation lead, and date are complete.</li>
+        <li>All 32 automated tests were inspected, and PROV-01, PROV-04, and PROV-05 were manually scored.</li>
+        <li>Every <code>JUDGE_ERROR</code> is resolved, rerun, or explicitly justified.</li>
+        <li>Every <code>manual-override</code> preserves the original judge evidence and a justification.</li>
+        <li>Both JSON and Markdown report files are retained in <code>reports/</code> (or the approved evidence store).</li>
+        <li>The final approval/sign-off and any follow-up work are recorded.</li>
+      </ol>
+    </section>
+  </main>
+  <footer>LLM Evaluation Operator Guide · self-contained, printable operational documentation · Return to the <a href="../README.md">repository README</a>.</footer>
+</body>
+</html>

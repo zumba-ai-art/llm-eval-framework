@@ -2,6 +2,10 @@
 
 Automated and manual evaluation of LLM targets introduced into Salt Bank's development toolchain. `tools/eval-tool.html` remains the audit-presentable source of truth; the runner executes auto-runnable tests and writes JSON and Markdown evidence to `reports/`.
 
+## Operator guide
+
+For the complete manual, browser-assisted, CLI, and scheduled evaluation procedure, open the [Evaluation operator guide](docs/evaluation-guide.html).
+
 ## Local setup
 
 ```bash
