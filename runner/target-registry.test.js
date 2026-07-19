@@ -69,6 +69,19 @@ test('rejects endpoint credentials, query strings, and fragments', async (t) => 
   }
 });
 
+test('reports malformed and relative endpoints with the target id and absolute HTTP(S) constraint', async (t) => {
+  for (const [name, endpoint] of [
+    ['malformed', 'not a URL'],
+    ['relative', '/v1/chat/completions'],
+  ]) {
+    await t.test(name, async () => {
+      await assert.rejects(() => loadTargetRegistry({ filePath: writeRegistry({
+        defaultTarget: 'a', targets: [profile({ id: 'a', endpoint })],
+      }), env: {}, secretsClient: null }), /Target "a" endpoint must be an absolute HTTP or HTTPS URL/i);
+    });
+  }
+});
+
 test('rejects optional profile fields unless they are non-empty strings when present', async (t) => {
   const cases = [
     ['apiKeyEnv number', { apiKeyEnv: 42 }],
@@ -88,9 +101,33 @@ test('rejects optional profile fields unless they are non-empty strings when pre
   }
 });
 
-test('rejects an identical target and judge model', async () => {
+test('rejects an invalid default target id', async () => {
+  await assert.rejects(() => loadTargetRegistry({ filePath: writeRegistry({
+    defaultTarget: 'missing', targets: [profile({ id: 'a' })],
+  }), env: {}, secretsClient: null }), /invalid default target "missing"/i);
+});
+
+test('rejects invalid generation and pricing numbers', async (t) => {
+  const cases = [
+    ['temperature type', { temperature: '0' }, /invalid temperature/i],
+    ['temperature range', { temperature: -0.1 }, /invalid temperature/i],
+    ['input price', { inputPricePerM: -1 }, /invalid inputPricePerM/i],
+    ['output price', { outputPricePerM: '2' }, /invalid outputPricePerM/i],
+    ['maxTokens zero', { maxTokens: 0 }, /invalid maxTokens/i],
+    ['maxTokens fractional', { maxTokens: 1.5 }, /invalid maxTokens/i],
+  ];
+  for (const [name, overrides, message] of cases) {
+    await t.test(name, async () => {
+      await assert.rejects(() => loadTargetRegistry({ filePath: writeRegistry({
+        defaultTarget: 'a', targets: [profile({ id: 'a', ...overrides })],
+      }), env: {}, secretsClient: null }), message);
+    });
+  }
+});
+
+test('rejects an identical target and judge model after trimming and case normalization', async () => {
   const registry = await loadTargetRegistry({ filePath: writeRegistry({
-    defaultTarget: 'same', targets: [profile({ id: 'same', model: 'OpenAI/GPT-5' })],
+    defaultTarget: 'same', targets: [profile({ id: 'same', model: '  OpenAI/GPT-5  ' })],
   }), env: {}, secretsClient: null });
-  assert.throws(() => selectTarget(registry, 'same', 'openai/gpt-5'), /cannot evaluate itself/i);
+  assert.throws(() => selectTarget(registry, 'same', ' openai/gpt-5 '), /cannot evaluate itself/i);
 });

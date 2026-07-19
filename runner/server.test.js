@@ -30,6 +30,11 @@ const CONFIG = {
         temperature: 0, maxTokens: 1000, inputPricePerM: 3, outputPricePerM: 4,
       },
       {
+        id: 'same-model-spaced', label: 'Same Model Spaced', provider: 'openai-compatible', endpoint: 'https://same-spaced.example/v1',
+        model: '  OpenAI/GPT-5-Mini  ', apiKeyEnv: 'SAME_MODEL_SPACED_API_KEY', apiKey: 'sk-secret-same-spaced', available: true,
+        temperature: 0, maxTokens: 1000, inputPricePerM: 3, outputPricePerM: 4,
+      },
+      {
         id: 'disabled', label: 'Disabled', provider: 'openai-compatible', endpoint: 'https://disabled.example/v1',
         model: 'model-disabled', apiKeyEnv: 'DISABLED_API_KEY', apiKey: null, available: false,
         temperature: 0, maxTokens: 1000, inputPricePerM: 5, outputPricePerM: 6,
@@ -122,9 +127,11 @@ test('same-model target is rejected before SSE, client creation, or evaluation',
     targetClientFactory: () => { factoryCalls++; return {}; },
     runEvaluation: () => { evaluationCalls++; return Promise.resolve({ actualCost: {} }); },
   }, async (base) => {
-    const res = await fetch(`${base}/api/run?target=same-model`);
-    assert.equal(res.status, 400);
-    assert.match(res.headers.get('content-type'), /application\/json/);
+    for (const target of ['same-model', 'same-model-spaced']) {
+      const res = await fetch(`${base}/api/run?target=${target}`);
+      assert.equal(res.status, 400);
+      assert.match(res.headers.get('content-type'), /application\/json/);
+    }
     assert.equal(factoryCalls, 0);
     assert.equal(evaluationCalls, 0);
   });

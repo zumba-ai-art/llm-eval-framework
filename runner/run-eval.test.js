@@ -51,6 +51,17 @@ test('omitting --mode and --target leaves mode unset and selects the registry de
   assert.equal(resolveCliTarget(CONFIG, options).id, 'local');
 });
 
+test('an unsupported explicit --mode fails before target selection', () => {
+  assert.throws(
+    () => parseCliOptions(['node', 'run-eval.js', '--mode', 'moonshott']),
+    /Unsupported --mode "moonshott"/i,
+  );
+  assert.throws(
+    () => resolveCliTarget(CONFIG, { mode: 'moonshott' }),
+    /Unsupported --mode "moonshott"/i,
+  );
+});
+
 test('resolveCliTarget returns null for the explicitly unsupported github-models mode', () => {
   assert.equal(resolveCliTarget(CONFIG, { target: 'local', mode: 'github-models' }), null);
 });

@@ -34,7 +34,14 @@ function filterTests(tests, { dim, testId } = {}) {
   return tests;
 }
 
+function validateCliMode(mode) {
+  if (mode !== undefined && mode !== 'moonshot' && mode !== 'github-models') {
+    throw new Error(`Unsupported --mode "${mode}". Expected "moonshot" or "github-models".`);
+  }
+}
+
 function resolveCliTarget(config, { target, mode }) {
+  validateCliMode(mode);
   if (mode === 'github-models') return null;
   const requested = target || (mode === 'moonshot' ? 'moonshot-kimi' : config.targets.defaultTarget);
   return selectTarget(config.targets, requested, config.judge.model);
@@ -72,7 +79,9 @@ function parseCliOptions(argv = process.argv) {
     .option('--no-interactive', 'skip interactive prompts (auto-confirm / auto-resume)')
     .parse(argv);
 
-  return program.opts();
+  const options = program.opts();
+  validateCliMode(options.mode);
+  return options;
 }
 
 async function main() {

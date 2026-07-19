@@ -2160,10 +2160,11 @@ function runAutomatedSuite() {
   const runTargetId = state.targetId;
   applyTargetSelection(runTargetId);
   state.resultsTargetId = runTargetId;
-  saveToStorage();
   const prog = document.getElementById('runProgress');
   setRunControlsDisabled(true);
   const ref = v('f-ref') || '';
+  state.actualCost = null;
+  saveToStorage();
   const es = new EventSource(`/api/run?dim=ALL&ref=${encodeURIComponent(ref)}&target=${encodeURIComponent(runTargetId)}`);
   let done = 0;
   const autoTotal = TESTS.filter(t => !t.manualOnly).length;

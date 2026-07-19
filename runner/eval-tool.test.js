@@ -186,6 +186,46 @@ test('target selector is locked for the run and restored on every terminal event
   assert.match(html, /addEventListener\('error',[\s\S]*setRunControlsDisabled\(false\)/);
 });
 
+test('an interrupted same-target rerun clears the previous actual cost before opening the stream', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
+  const source = [
+    extractFunction(html, 'applyTargetSelection'),
+    extractFunction(html, 'runAutomatedSuite'),
+  ].join('\n');
+  const persistedCosts = [];
+  const progress = { textContent: '' };
+  const sandbox = {
+    state: {
+      targetId: 'B', resultsTargetId: 'B',
+      results: { 'SEC-01': { verdict: 'PASS' } },
+      actualCost: { modelCost: 3, judgeCost: 4, totalCost: 7 },
+    },
+    TESTS: [],
+    encodeURIComponent,
+    v: () => 'R-rerun',
+    document: { getElementById: id => id === 'runProgress' ? progress : null },
+    setRunControlsDisabled() {},
+    saveToStorage() { persistedCosts.push(sandbox.state.actualCost); },
+  };
+  sandbox.EventSource = class FakeEventSource {
+    constructor() {
+      this.listeners = {};
+      this.costAtOpen = sandbox.state.actualCost;
+      sandbox.stream = this;
+    }
+    addEventListener(name, listener) { this.listeners[name] = listener; }
+    close() { this.closed = true; }
+  };
+
+  vm.runInNewContext(`${source}; runAutomatedSuite();`, sandbox);
+  assert.equal(sandbox.stream.costAtOpen, null);
+  assert.equal(persistedCosts.at(-1), null);
+
+  sandbox.stream.listeners.error({ data: '' });
+  assert.equal(sandbox.state.actualCost, null);
+  assert.equal(sandbox.stream.closed, true);
+});
+
 test('loadEstimate keeps the current target estimate when an older request resolves last', async () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'eval-tool.html'), 'utf8');
   const match = html.match(/async function loadEstimate\(\) \{[\s\S]*?\r?\n\}\r?\n\r?\nfunction runAutomatedSuite/);

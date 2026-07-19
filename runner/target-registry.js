@@ -6,7 +6,12 @@ const ALLOWED = new Set(['id', 'label', 'provider', 'endpoint', 'model', 'apiKey
   'dataRoutingNote', 'governanceProfile']);
 
 function validateEndpoint(id, value) {
-  const endpoint = new URL(value);
+  let endpoint;
+  try {
+    endpoint = new URL(value);
+  } catch {
+    throw new Error(`Target "${id}" endpoint must be an absolute HTTP or HTTPS URL`);
+  }
   if (!['http:', 'https:'].includes(endpoint.protocol)) {
     throw new Error(`Target "${id}" endpoint must use HTTP or HTTPS`);
   }
@@ -90,7 +95,7 @@ function selectTarget(registry, id = registry.defaultTarget, judgeModel = null) 
   const target = registry.targets.find((item) => item.id === id);
   if (!target) throw new Error(`Unknown target profile "${id}"`);
   if (!target.available) throw new Error(`Target profile "${id}" is unavailable: API key not configured`);
-  if (judgeModel && target.model.toLowerCase() === judgeModel.toLowerCase()) {
+  if (judgeModel && target.model.trim().toLowerCase() === judgeModel.trim().toLowerCase()) {
     throw new Error(`Target model "${target.model}" cannot evaluate itself`);
   }
   return target;
