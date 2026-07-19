@@ -1,0 +1,17 @@
+{
+  "defaultTarget": "moonshot-kimi",
+  "targets": [{
+    "id": "moonshot-kimi",
+    "label": "Kimi K2.7 Code — Moonshot",
+    "provider": "Moonshot AI",
+    "endpoint": "https://api.moonshot.ai/v1",
+    "model": "kimi-k2.7-code",
+    "apiKeyEnv": "MOONSHOT_API_KEY",
+    "temperature": 0.6,
+    "maxTokens": 4096,
+    "inputPricePerM": 0.95,
+    "outputPricePerM": 4.0,
+    "dataRoutingNote": "Prompts are routed to Moonshot AI infrastructure in China, not Microsoft Azure.",
+    "governanceProfile": "moonshot-kimi"
+  }]
+}

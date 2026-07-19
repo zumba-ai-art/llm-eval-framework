@@ -1,5 +1,7 @@
 // runner/config.js
 const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager');
+const path = require('node:path');
+const { loadTargetRegistry } = require('./target-registry');
 
 async function resolveSecret(name, { envValue, envSecretNameValue, secretsClient }) {
   if (envValue) return envValue;
@@ -26,9 +28,14 @@ function parseRequiredNumber(env, key, defaultValue, { isFloat = false, min } = 
   return parsed;
 }
 
-async function loadConfig(env = process.env) {
+async function loadConfig(env = process.env, dependencies = {}) {
   const region = env.AWS_REGION || 'eu-west-1';
-  const secretsClient = new SecretsManagerClient({ region });
+  const secretsClient = dependencies.secretsClient || new SecretsManagerClient({ region });
+  const targets = await loadTargetRegistry({
+    filePath: env.TARGET_PROFILES_FILE || path.join(__dirname, '..', 'config', 'targets.json'),
+    env,
+    secretsClient,
+  });
   const judgeProvider = (env.JUDGE_PROVIDER || 'openrouter').toLowerCase();
   if (!['openrouter', 'anthropic'].includes(judgeProvider)) {
     throw new Error(`Unsupported JUDGE_PROVIDER "${env.JUDGE_PROVIDER}"; expected "openrouter" or "anthropic"`);
@@ -36,12 +43,6 @@ async function loadConfig(env = process.env) {
   if (!env.JUDGE_MODEL) {
     throw new Error('Missing configuration: set JUDGE_MODEL to the evaluator model identifier');
   }
-
-  const moonshotApiKey = await resolveSecret('MOONSHOT_API_KEY', {
-    envValue: env.MOONSHOT_API_KEY,
-    envSecretNameValue: env.MOONSHOT_API_KEY_SECRET,
-    secretsClient,
-  });
 
   const judgeSecretName = judgeProvider === 'openrouter' ? 'OPENROUTER_API_KEY' : 'ANTHROPIC_API_KEY';
   const judgeApiKey = await resolveSecret(judgeSecretName, {
@@ -57,14 +58,11 @@ async function loadConfig(env = process.env) {
     ? env.JUDGE_OUTPUT_PRICE_PER_M
     : (judgeProvider === 'anthropic' ? (env.ANTHROPIC_OUTPUT_PRICE_PER_M || '15.00') : '0');
 
+  const moonshot = targets.targets.find((target) => target.id === 'moonshot-kimi') || null;
+
   return {
-    moonshot: {
-      apiKey: moonshotApiKey,
-      endpoint: env.MOONSHOT_ENDPOINT || 'https://api.moonshot.ai/v1',
-      model: env.MOONSHOT_MODEL || 'kimi-k2.7-code',
-      temperature: parseRequiredNumber(env, 'MOONSHOT_TEMPERATURE', '0.6', { isFloat: true, min: 0 }),
-      maxTokens: parseRequiredNumber(env, 'MOONSHOT_MAX_TOKENS', '4096', { min: 1 }),
-    },
+    targets,
+    moonshot,
     judge: {
       provider: judgeProvider,
       apiKey: judgeApiKey,
@@ -77,8 +75,8 @@ async function loadConfig(env = process.env) {
       appName: judgeProvider === 'openrouter' ? (env.OPENROUTER_APP_NAME || null) : null,
     },
     pricing: {
-      moonshotInputPerM: parseRequiredNumber(env, 'MOONSHOT_INPUT_PRICE_PER_M', '0.95', { isFloat: true, min: 0 }),
-      moonshotOutputPerM: parseRequiredNumber(env, 'MOONSHOT_OUTPUT_PRICE_PER_M', '4.00', { isFloat: true, min: 0 }),
+      moonshotInputPerM: moonshot ? moonshot.inputPricePerM : 0,
+      moonshotOutputPerM: moonshot ? moonshot.outputPricePerM : 0,
       judgeInputPerM: parseRequiredNumber({ JUDGE_INPUT_PRICE_PER_M: judgeInputPrice }, 'JUDGE_INPUT_PRICE_PER_M', '0', { isFloat: true, min: 0 }),
       judgeOutputPerM: parseRequiredNumber({ JUDGE_OUTPUT_PRICE_PER_M: judgeOutputPrice }, 'JUDGE_OUTPUT_PRICE_PER_M', '0', { isFloat: true, min: 0 }),
     },
