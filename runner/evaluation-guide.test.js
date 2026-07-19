@@ -30,6 +30,8 @@ test('operator guide contains accurate commands and evidence rules', () => {
   assert.match(html, /PROV-04/);
   assert.match(html, /PROV-05/);
   assert.match(html, /JUDGE_ERROR/);
+  assert.match(html, /JUDGE_ERROR[\s\S]*?unscored[\s\S]*?INCOMPLETE/i,
+    'JUDGE_ERROR must be unscored and make the run INCOMPLETE');
   assert.match(html, /manual-override/);
   assert.match(html, /reports\//);
   assert.match(html, /selecting.*target.*clear/is);
@@ -48,6 +50,9 @@ test('operator guide accurately describes routing, automated errors, and rate li
   assert.match(html, /reasoning.*identify.*failing service/is);
   assert.match(html, /target-side limits/is);
   assert.match(html, /judge config.*capacity/is);
+  assert.match(html, /Platform Engineering.*trusted GitHub Actions AWS OIDC role/is);
+  assert.match(html, /arn:aws:iam::ACCOUNT_ID:role\/llm-eval-github-actions/);
+  assert.match(html, /switching targets cannot restore cleared evidence/is);
 });
 
 test('operator guide is standalone and printable', () => {
@@ -55,8 +60,11 @@ test('operator guide is standalone and printable', () => {
   assert.doesNotMatch(html, /<(?:script|link|img)[^>]+(?:https?:|\/\/)/i);
   assert.doesNotMatch(html, /@import/i);
   assert.match(html, /@media\s+print/i);
+  assert.match(html, /@page\s*\{\s*size:A4;\s*margin:14mm;/i);
   assert.match(html, /@media\s+print[\s\S]*?body\s*\{\s*background:#fff;\s*color:#000;/i);
   assert.match(html, /@media\s+print[\s\S]*?pre\s*\{\s*color:#000;\s*border:1px solid #000;/i);
+  assert.doesNotMatch(html, /section\s*,\s*\.step\s*,\s*\.path-card\s*\{\s*break-inside:avoid/i,
+    'full sections must be allowed to split in print output');
   assert.match(html, /<main\b/i);
   assert.match(html, /<nav\b/i);
   assert.match(html, /<table\b/i);
