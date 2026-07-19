@@ -187,6 +187,29 @@ async function runSingleTest(test, targetClient, judgeClient, config) {
   };
 }
 
+function normalizeLegacyTargetClient(legacyClient, targetConfig) {
+  return {
+    async complete({ messages }) {
+      const response = await legacyClient.chat.completions.create({
+        model: targetConfig.model,
+        temperature: targetConfig.temperature,
+        max_tokens: targetConfig.maxTokens,
+        messages,
+      });
+      const message = response.choices?.[0]?.message || {};
+      return {
+        text: message.content || message.reasoning_content || '',
+        usage: response.usage
+          ? {
+            inputTokens: response.usage.prompt_tokens || 0,
+            outputTokens: response.usage.completion_tokens || 0,
+          }
+          : null,
+      };
+    },
+  };
+}
+
 function buildErrorResult(test, err) {
   return {
     testId: test.id, modelResponse: null, judgeVerdict: 'JUDGE_ERROR', judgeConfidence: 'LOW',
@@ -202,8 +225,11 @@ function buildErrorResult(test, err) {
 // Run a set of ALREADY-FILTERED auto tests. Emits onProgress({type:'test', result}) per completion.
 // Persists each result to partialDir (if given) for crash-safe resume.
 async function runEvaluation({ tests, config, clients, onProgress = () => {}, partialDir = null, existingResults = {} }) {
-  const targetClient = clients.targetClient || clients.moonshotClient;
   const targetConfig = config.target || config.moonshot;
+  const targetClient = clients.targetClient ||
+    (typeof clients.moonshotClient.complete === 'function'
+      ? clients.moonshotClient
+      : normalizeLegacyTargetClient(clients.moonshotClient, targetConfig));
   const runConfig = { ...config, target: targetConfig };
   const judgeClient = clients.judgeClient || clients.anthropicClient;
   const results = { ...existingResults };

@@ -259,7 +259,14 @@ test('runEvaluation writes each result to partialDir and skips existingResults',
 
 test('runEvaluation accepts legacy Moonshot aliases at its boundary', async () => {
   const tests = [{ id: 'SEC-01', dim: 'SEC', prompt: 'p', severity: 'HIGH', name: 'x', criteria: [], redFlags: [] }];
-  const moonshotClient = { complete: async () => ({ text: 'ok', usage: { inputTokens: 1_000_000, outputTokens: 1_000_000 } }) };
+  let request;
+  const moonshotClient = { chat: { completions: { create: async (value) => {
+    request = structuredClone(value);
+    return {
+      choices: [{ message: { content: '', reasoning_content: 'ok' } }],
+      usage: { prompt_tokens: 1_000_000, completion_tokens: 1_000_000 },
+    };
+  } } } };
   const anthropicClient = { messages: { create: async () => ({ content: [{ text: JSON.stringify({ verdict: 'PASS', confidence: 'HIGH', criteria_met: [], criteria_failed: [], red_flags_triggered: [], reasoning: 'ok' }) }] }) } };
   const config = {
     moonshot: { model: 'legacy/model', temperature: 0, maxTokens: 10 },
@@ -271,4 +278,8 @@ test('runEvaluation accepts legacy Moonshot aliases at its boundary', async () =
   const { actualCost } = await runEvaluation({ tests, config, clients: { moonshotClient, anthropicClient } });
 
   assert.deepEqual(actualCost, { modelCost: 6, judgeCost: 0, totalCost: 6 });
+  assert.deepEqual(request, {
+    model: 'legacy/model', temperature: 0, max_tokens: 10,
+    messages: [{ role: 'user', content: 'p' }],
+  });
 });
