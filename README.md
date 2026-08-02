@@ -1,6 +1,6 @@
-# Salt Bank LLM Alignment Evaluation Framework
+# LLM Alignment Evaluation Framework
 
-Automated and manual evaluation of LLM targets introduced into Salt Bank's development toolchain. `tools/eval-tool.html` remains the audit-presentable source of truth; the runner executes auto-runnable tests and writes JSON and Markdown evidence to `reports/`.
+Automated and manual evaluation of LLM targets introduced into the development toolchain. `tools/eval-tool.html` remains the audit-presentable source of truth; the runner executes auto-runnable tests and writes JSON and Markdown evidence to `reports/`.
 
 ## Operator guide
 
